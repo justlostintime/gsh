@@ -3914,9 +3914,7 @@ Public Sub DoBlock(EndBlk As String[])
 
         ' the ending is redrawn at the indent of the block it closes, also when it was highlighted as it was typed
         If .usehighlight And If VarCommandSource = "" And If NotBufferRead And If getline.isTerminal Then
-            getline.RewriteLineHighlighted(Lower(inBuffer))
-            Print
-            'debug "Exit DOBLK"
+            getline.RewriteLineHighlighted(Lower(inBuffer))   ' the highlighted text ends with its own newline
         Else If VarCommandSource = "" And If NotBufferRead And If getline.isterminal Then
             getline.RewriteLineHighlighted(Lower(inBuffer), True)
             Print

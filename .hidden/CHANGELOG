@@ -1,4 +1,7 @@
 * Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- no blank line after a block ending redrawn at its indent
+
+* Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 4 (1.8.5-4, 1.8.5-0ubuntu4): block endings typed at the prompt are redrawn at the indent of the block they close; the manual pdf names the revision 4 packages
 
 * Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
