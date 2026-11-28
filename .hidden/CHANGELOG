@@ -1,4 +1,5 @@
 * Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 5 (1.8.5-5, 1.8.5-0ubuntu5): highlighting as you type is turned on again for users of versions before 1.8.5 after they run update
 - no blank line after a block ending redrawn at its indent
 - profile.gsh sets $usehighlight true in the stored default and the session, versions before 1.8.5 stored it false, run update to load the new profile
 
