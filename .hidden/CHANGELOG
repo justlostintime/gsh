@@ -1,4 +1,7 @@
 * Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- the end of a block, end if, next, wend and others, is redrawn at the indent of the block it closes again, it stayed at the inner indent when the line was highlighted as typed
+
+* Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 3 (1.8.5-3, 1.8.5-0ubuntu3): the faster donut sub, rebuilt manual pdf, help.info and man page
 
 * Mon Nov 23 2026 Brian G <justlostintime@gmail.com> 1.8.5
