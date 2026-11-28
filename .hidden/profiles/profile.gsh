@@ -21,6 +21,17 @@ $profile = true  ' sets this to true on the first load of the profile. only done
 
 print "Gsh Profile Version";;$gshversion;;"Loaded"
 
+' Highlighting as you type is on. Versions before 1.8.5 stored usehighlight as False, and every new session
+' starts from that stored default, so it is set there and in this session's own copy. One block: each line
+' of a script is a program of its own, PrivateTag = "" only lasts to the end of the block
+if true then
+    dim sTag as string = sharedmem.PrivateTag
+    sharedmem.PrivateTag = ""
+    sharedmem["usehighlight"] = true
+    sharedmem.PrivateTag = sTag
+    sharedmem["usehighlight"] = true
+endif
+
 alias fgrep='fgrep --color=auto'
 alias grep='grep --color=auto'
 alias l='ls -CF'
