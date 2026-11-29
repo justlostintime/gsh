@@ -21,11 +21,20 @@ Use "gb.ncurses", "westwood.sharedmem:3", "gb.signal"
 ' gb.ncurses raises Screen_Resize on SIGWINCH but does not tell ncurses the new size, and ncurses only redraws
 ' the cells it thinks changed : the size is set with resizeterm and the whole screen drawn again
 Extern clearok(hWin As Pointer, bOn As Boolean) As Integer In "libncursesw:6"
+' the terminal size from the terminal itself: File.Out.Term keeps the size it read until its own SIGWINCH callback
+' runs, and can still give the old size after a resize
+Extern ioctl(iFd As Integer, iRequest As Long, pArg As Pointer) As Integer In "libc:6"
+Private Const TIOCGWINSZ As Long = &H5413
+' gsh exports LINES and COLUMNS, the size when the program started, and ncurses takes them over the size of the
+' terminal each time it reads the size again: after a resize it went back to the starting size
+Extern unsetenv(sName As String) As Integer In "libc:6"
 
 Private Const NewSeconds As Float = 3.0                 ' how long a new variable stays green
 Private Const GoneSeconds As Float = 5.0                ' how long a freed variable stays, red
 Private Const ChangedSeconds As Float = 2.0             ' how long a changed value stays yellow
 Private Const LogLines As Integer = 8                   ' events kept at the bottom
+Private Const ResizeSettle As Float = 1.0               ' a resize is drawn when the size has not changed for this long
+Private Const KeyResize As Integer = 410                ' ncurses KEY_RESIZE, gb.ncurses has no constant for it
 
 Private $sSegment As String
 Private $cPreview As New Collection(gb.IgnoreCase)       ' name -> the start of its value
@@ -50,9 +59,14 @@ Private $iRed As Integer
 Private $iYellow As Integer
 Private $iHead As Integer
 Private $iDim As Integer
+Private $bResizing As Boolean                            ' the terminal is being resized: nothing is drawn until it settles
+Private $fResizeAt As Float                              ' Timer when the size last changed
+Private $sSize As String                                 ' the terminal size last seen, "width x height"
 
 Public Sub Main()
 
+  unsetenv("LINES")                                     ' see unsetenv above
+  unsetenv("COLUMNS")
   $sSegment = User.Name & "gsh"
   If Args.Count > 1 Then $sSegment = Args[1]
   If $sSegment Begins "/" Then $sSegment = Mid($sSegment, 2)
@@ -88,6 +102,7 @@ Public Sub Main()
   $iDim = Pair[Color.Cyan, Color.Black]
 
   AddLog("watching " & CStr($cPreview.Count) & " variables of " & $sSegment, $iDim)
+  FitScreen()                                           ' ncurses may have started with a stale LINES and COLUMNS
   $hTimer = New Timer As "Ticker"
   $hTimer.Delay = 250
   $hTimer.Start()
@@ -163,6 +178,10 @@ Public Sub MyWindow_Read()
 
   Dim iKey As Integer = $hWin.Read()
 
+  If iKey = KeyResize Then                               ' ncurses reports the resize before the keys typed after it,
+    If TermSize() <> $sSize Then ResizeNoted()           ' draining here would throw those keys away. One already
+    Return                                               ' drawn at this size is not waited for again
+  Endif
   $hWin.Drain()
   Select Case iKey
     Case Asc("q"), Asc("Q"), Key.Esc, 3, 4              ' 3 Ctrl-C, 4 Ctrl-D
@@ -188,26 +207,54 @@ End
 
 Public Sub MyScreen_Resize()
 
-  FitScreen(True)
+  ResizeNoted()
 
 End
 
-'' Make ncurses and the window the size of the terminal, read from the terminal itself, and draw all of it
-'' again : the terminal may have moved or wrapped what was on it. Without bForce only when the size changed,
-'' the timer checks it in case a resize signal came while ncurses was busy
-Private Sub FitScreen(Optional bForce As Boolean)
+'' The size is changing: drawing waits until it has been the same for ResizeSettle seconds, then the screen is
+'' drawn once at the new size, see Ticker_Timer
+Private Sub ResizeNoted()
 
+  $bResizing = True
+  $fResizeAt = Timer
+
+End
+
+'' The terminal's own size, "width x height", read with TIOCGWINSZ: struct winsize is rows, columns, then pixels,
+'' each an unsigned short
+Private Sub TermSize() As String
+
+  Dim pSize As Pointer = Alloc(8)
   Dim iW, iH As Integer
-  Dim pCurScr As Pointer
 
-  Try iW = File.Out.Term.Width
-  Try iH = File.Out.Term.Height
+  For Each iFd As Integer In [1, 0, 2]
+    If ioctl(iFd, TIOCGWINSZ, pSize) = 0 Then
+      iH = Short@(pSize) And &HFFFF
+      iW = Short@(pSize + 2) And &HFFFF
+      If iW > 0 And If iH > 0 Then Break
+    Endif
+  Next
+  Free(pSize)
   If iW < 1 Or iH < 1 Then
     iW = Screen.Width
     iH = Screen.Height
   Endif
-  If Not bForce And If iW = Screen.Width And If iH = Screen.Height And If $hWin.Width = iW And If $hWin.Height = iH Then Return
+  Return CStr(iW) & "x" & CStr(iH)
 
+End
+
+'' Make ncurses and the window the size of the terminal, read from the terminal itself, and draw all of it
+'' again: the terminal may have moved or wrapped what was on it
+Private Sub FitScreen()
+
+  Dim iW, iH As Integer
+  Dim pCurScr As Pointer
+  Dim aSize As String[]
+
+  $sSize = TermSize()
+  aSize = Split($sSize, "x")
+  iW = CInt(aSize[0])
+  iH = CInt(aSize[1])
   If iW <> Screen.Width Or If iH <> Screen.Height Then Screen.Resize(iH, iW)
   $hWin.Move(0, 0)
   $hWin.Resize(iW, iH)
@@ -249,7 +296,14 @@ Public Sub Ticker_Timer()
     bChanged = True
   Next
 
-  FitScreen()                                           ' a resize that gb.ncurses did not report
+  If TermSize() <> $sSize Then                          ' still changing, or a resize gb.ncurses did not report
+    $sSize = TermSize()
+    ResizeNoted()
+  Endif
+  If $bResizing And If Timer - $fResizeAt >= ResizeSettle Then
+    $bResizing = False
+    FitScreen()                                         ' draws the whole screen
+  Endif
   SharedMem.CheckNotify()                               ' events that came in while the loop was busy
   Dim aRead As String[]
   If $iTicks Mod 8 = 0 Then                             ' every 2 seconds all of them, else the ones on the screen
@@ -392,9 +446,16 @@ Private Sub AddLog(sText As String, iPair As Integer)
 
 End
 
+'' The lines of the event log shown: fewer on a short screen, so at least 3 rows of the table stay
+Private Sub LogRows() As Integer
+
+  Return Max(0, Min(LogLines, Screen.Height - 9))
+
+End
+
 Private Sub ListHeight() As Integer
 
-  Return Max(1, Screen.Height - LogLines - 6)           ' two status lines, rule, titles, rule, bottom rule
+  Return Max(1, Screen.Height - LogRows() - 6)          ' two status lines, rule, titles, rule, bottom rule
 
 End
 
@@ -404,9 +465,17 @@ Private Sub Redraw()
   Dim iW As Integer = Screen.Width
   Dim iName As Integer = Min(40, Max(12, (iW - 10) \ 3))  ' | name | type | value |
   Dim iType As Integer = 10
-  Dim iValue As Integer = Max(1, iW - iName - iType - 10)
-  Dim sRule As String = "+" & String(iName + 2, "-") & "+" & String(iType + 2, "-") & "+" & String(iValue + 2, "-") & "+"
+  Dim iValue As Integer
+  Dim sRule As String
   Dim iRow, iY, iPair, iAttr As Integer
+
+  If $bResizing Then Return                             ' drawn once the size settles
+  If iName + iType + 1 > iW - 10 Then                   ' narrow: the name and type columns share what there is
+    iType = Max(1, (iW - 10) \ 4)
+    iName = Max(1, (iW - 10) \ 2)
+  Endif
+  iValue = Max(1, iW - iName - iType - 10)
+  sRule = "+" & String(iName + 2, "-") & "+" & String(iType + 2, "-") & "+" & String(iValue + 2, "-") & "+"
 
   For Each sPreview As String In $cPreview
     aNames.Add($cPreview.Key)
@@ -417,12 +486,12 @@ Private Sub Redraw()
   $hWin.Buffered = True                                 ' drawn at once, no flicker
   $hWin.Cls()
   $sMemory = MemoryText()
-  $hWin.Print(Fit(" varwatch  " & $sSegment & "   variables " & CStr($cPreview.Count - $cGone.Count) & "   made " & CStr($iMade) & "   freed " & CStr($iFreed) & "   changed " & CStr($iChanges), iW), 0, 0, Attr.Normal, $iHead)
-  $hWin.Print(Fit(" memory free " & $sMemory & "   q quit, arrows scroll, c clear log", iW), 0, 1, Attr.Normal, $iHead)   ' the status takes two lines
+  PrintAt(Fit(" varwatch  " & $sSegment & "   variables " & CStr($cPreview.Count - $cGone.Count) & "   made " & CStr($iMade) & "   freed " & CStr($iFreed) & "   changed " & CStr($iChanges), iW), 0, 0, Attr.Normal, $iHead)
+  PrintAt(Fit(" memory free " & $sMemory & "   q quit, arrows scroll, c clear log", iW), 0, 1, Attr.Normal, $iHead)   ' the status takes two lines
 
-  $hWin.Print(sRule, 0, 2, Attr.Normal, $iDim)          ' the grid: titles, then one row per variable
+  PrintAt(sRule, 0, 2, Attr.Normal, $iDim)          ' the grid: titles, then one row per variable
   GridRow(3, "Name", "Type", "Value", iName, iType, iValue, Attr.Bold, 0)
-  $hWin.Print(sRule, 0, 4, Attr.Normal, $iDim)
+  PrintAt(sRule, 0, 4, Attr.Normal, $iDim)
   iY = 5
   $aShown.Clear()
   For iRow = $iTop To Min(aNames.Max, $iTop + ListHeight() - 1)
@@ -442,14 +511,18 @@ Private Sub Redraw()
     GridRow(iY, sName, $cType[sName], $cPreview[sName], iName, iType, iValue, iAttr, iPair)
     Inc iY
   Next
-  $hWin.Print(sRule, 0, iY, Attr.Normal, $iDim)
-  If aNames.Count > ListHeight() Then $hWin.Print(" " & CStr($iTop + 1) & "-" & CStr(Min(aNames.Count, $iTop + ListHeight())) & " of " & CStr(aNames.Count) & " ", Max(0, iW - 22), iY, Attr.Reverse)
+  PrintAt(sRule, 0, iY, Attr.Normal, $iDim)
+  If aNames.Count > ListHeight() Then PrintAt(" " & CStr($iTop + 1) & "-" & CStr(Min(aNames.Count, $iTop + ListHeight())) & " of " & CStr(aNames.Count) & " ", Max(0, iW - 22), iY, Attr.Reverse)
 
-  iY = Screen.Height - LogLines
-  For iRow = 0 To $aLog.Max
-    $hWin.Print(Fit($aLog[iRow], iW), 0, iY + iRow, Attr.Normal, $aLogPair[iRow])
+  iY = Screen.Height - LogRows()                        ' the newest events that fit
+  For iRow = Max(0, $aLog.Count - LogRows()) To $aLog.Max
+    PrintAt(Fit($aLog[iRow], iW), 0, iY, Attr.Normal, $aLogPair[iRow])
+    Inc iY
   Next
   Screen.Refresh()
+  $hWin.Buffered = False
+
+Catch                                                   ' never end the program over one picture, the next redraw tries again
   $hWin.Buffered = False
 
 End
@@ -459,15 +532,27 @@ Private Sub GridRow(iY As Integer, sName As String, sType As String, sValue As S
 
   Dim iX As Integer
 
-  $hWin.Print("| ", 0, iY, Attr.Normal, $iDim)
-  $hWin.Print(Fit(sName, iName), 2, iY, iAttr, iPair)
+  PrintAt("| ", 0, iY, Attr.Normal, $iDim)
+  PrintAt(Fit(sName, iName), 2, iY, iAttr, iPair)
   iX = iName + 2
-  $hWin.Print(" | ", iX, iY, Attr.Normal, $iDim)
-  $hWin.Print(Fit(sType, iType), iX + 3, iY, iAttr, iPair)
+  PrintAt(" | ", iX, iY, Attr.Normal, $iDim)
+  PrintAt(Fit(sType, iType), iX + 3, iY, iAttr, iPair)
   iX += iType + 3
-  $hWin.Print(" | ", iX, iY, Attr.Normal, $iDim)
-  $hWin.Print(Fit(sValue, iValue), iX + 3, iY, iAttr, iPair)
-  $hWin.Print(" |", iX + 3 + iValue, iY, Attr.Normal, $iDim)
+  PrintAt(" | ", iX, iY, Attr.Normal, $iDim)
+  PrintAt(Fit(sValue, iValue), iX + 3, iY, iAttr, iPair)
+  PrintAt(" |", iX + 3 + iValue, iY, Attr.Normal, $iDim)
+
+End
+
+'' Print sText at column iX of line iY, cut at the right edge of the window. Nothing outside the window is
+'' printed: gb.ncurses raises Out of bounds for a position outside it and wraps text that runs past the edge
+Private Sub PrintAt(sText As String, iX As Integer, iY As Integer, iAttr As Integer, Optional iPair As Integer = -1)
+
+  Dim iRoom As Integer = $hWin.Width - iX
+
+  If iX < 0 Or If iY < 0 Or If iY >= $hWin.Height Or If iRoom <= 0 Then Return
+  If String.Len(sText) > iRoom Then sText = String.Left(sText, iRoom)
+  $hWin.Print(sText, iX, iY, iAttr, iPair)
 
 End
 
