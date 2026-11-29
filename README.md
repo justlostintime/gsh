@@ -28,6 +28,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 4: block endings typed at the prompt are redrawn at the indent of the block they close
 - 1.8.5 package revision 5: no blank line after a block ending; after upgrading from an older version, `update` turns highlighting as you type on
 - 1.8.5 package revision 6: resizing the window while highlighting as you type no longer draws a second prompt on the same line
+- 1.8.5 package revision 7: `varwatch` redraws the whole screen at the new size when the terminal is resized; the manual documents it
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 
