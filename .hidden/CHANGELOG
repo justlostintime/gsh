@@ -1,4 +1,7 @@
 * Sun Nov 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 8 (1.8.5-8, 1.8.5-0ubuntu8): gsh and readline no longer export LINES and COLUMNS, so programs started from gsh (varwatch, htop) follow a terminal resize; varwatch waits until the size settles, then redraws, and works on narrow screens; highlighted output uses the terminal's default colours; list, lsubs and lclass print indented code under a comment title, list with no name shows only the last program; help chooses between several matches with the arrow keys and Enter or a number
+
+* Sun Nov 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 7 (1.8.5-7, 1.8.5-0ubuntu7): varwatch redraws the whole screen at the new size when the terminal is resized; the manual documents varwatch and names the revision 7 packages
 
 * Sun Nov 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
