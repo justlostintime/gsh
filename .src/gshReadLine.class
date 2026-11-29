@@ -65,7 +65,13 @@ Property rl_var As Rlvars Use $rl_var
 
 Public Sub _new(Optional sUserPrompt As String = Quote("$"), sDefaultPrompt As String = Quote("$"))
 
+    Dim pChangeEnv As Pointer
+
     DoTrace = False
+    ' readline exports LINES and COLUMNS each time it reads the screen size, programs started from gsh then got the
+    ' size of the window when they started, ncurses takes those over the terminal's size. Off, as gsh does not export them
+    Try pChangeEnv = System.GetExternSymbol("libreadline", "rl_change_environment")
+    If pChangeEnv Then Integer@(pChangeEnv) = 0
     $rl_var = New Rlvars
     SetVEdit()
     DefaultPrompt = sDefaultPrompt
@@ -92,7 +98,7 @@ Public Sub RewriteLineHighlighted(text As String, Optional NoHighlight As Boolea
     If NoHighlight Then
         Print text;
     Else
-        Print gsh.ConsoleHighlight.ToANSI(text);
+        Print gsh.TermAnsi(gsh.ConsoleHighlight.ToANSI(text));
     Endif
 
 End

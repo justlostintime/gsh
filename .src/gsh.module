@@ -31,7 +31,7 @@ Public LocalKeyWords As String[] = ["include", "use", "help", "edit", "lambda", 
 
 Public ConsoleHighlight As Texthighlighter
 Public BashHighlight As Texthighlighter
-Private $sNormalAnsi As String = "\e[38;2;0;0;0m"     ' the Normal style of the default theme, see HighlightInput
+Private $sNormalAnsi As String = "\e[38;2;0;0;0m"     ' the Normal style of the theme, read from it in Myinit, see TermAnsi
 
 Public ReadQueue As New String[]     ' Used to push items to be read first
 
@@ -136,9 +136,8 @@ Extern execv(path As String, argv As Pointer) As Integer In "libc:6"            
 Extern close_range(iFirst As Integer, iLast As Integer, iFlags As Integer) As Integer In "libc:6"
 Extern rFree(Mem As Pointer) In "libc:6" Exec "free"
 Extern chdir(Dest As String) As Integer In "libc:6"
+Extern unsetenv(sName As String) As Integer In "libc:6"
 'Extern SignalSend(sigpid As Integer, Sig As Integer) As Integer In "libc:6" Exec "kill"
-Private windowwidth As Integer = 80
-Private windowheight As Integer = 24
 
 Public DoTrace As Boolean = False
 Private ScriptErrorFound As Boolean = False             ' a gsh error in a script, stop it and exit 1
@@ -168,6 +167,30 @@ Public Sub settrace(setting As Boolean, Optional level As Integer = TraceLevel) 
 
 End
 
+'' The width of the terminal, from stdout or, when it is redirected, stdin; 80 when there is none
+Public Sub TermWidth() As Integer
+
+    Dim iWidth As Integer
+
+    Try iWidth = File.Out.Term.Width
+    If iWidth <= 0 Then Try iWidth = File.In.Term.Width
+    If iWidth <= 0 Then iWidth = 80
+    Return iWidth
+
+End
+
+'' The height of the terminal, from stdout or, when it is redirected, stdin; 24 when there is none
+Public Sub TermHeight() As Integer
+
+    Dim iHeight As Integer
+
+    Try iHeight = File.Out.Term.Height
+    If iHeight <= 0 Then Try iHeight = File.In.Term.Height
+    If iHeight <= 0 Then iHeight = 24
+    Return iHeight
+
+End
+
 '' turn on or off the job control system
 '' Causes the shell to track all jobs, keep job history
 Public Sub setjobctl(setting As Boolean)
@@ -188,11 +211,9 @@ Public Sub application_signal(sig As Integer)
 
         Case Signal.SIGWINCH
             If getline <> Null And If getline.AtPrompt Then getline.Resize()
-            windowwidth = File.Out.Term.width
-            Env["COLUMNS"] = windowwidth
-            windowheight = File.Out.Term.height
-            Env["LINES"] = Windowheight
-            If DoTrace Then Error (" Window was Resized to "); Env["LINES"]; " and "; Env["COLUMNS"]
+            ' LINES and COLUMNS are not exported : programs read the size from the terminal, as under bash. ncurses
+            ' takes them over the terminal's size, a program started before a resize went back to its old size
+            If DoTrace Then Error (" Window was Resized to "); TermWidth(); "x"; TermHeight()
             If runningprocess <> Null Then
                 Signal.send(RunningProcess.Handle, Signal.SIGWINCH)
             Endif
@@ -427,6 +448,8 @@ Public Sub Myinit()
 
     ConsoleHighlight = texthighlighter["gambas"]
     BashHighlight = TextHighlighter["sh"]
+    Dim sPlain As String = ConsoleHighlight.ToANSI("zqplain")    ' a name: drawn in the Normal style of the theme
+    If sPlain Begins "\e[38;2;" Then $sNormalAnsi = Left(sPlain, InStr(sPlain, "m"))
 
     SharedMem.DoInit()
 
@@ -884,6 +907,8 @@ End
 
 Public Sub Main()
 
+    unsetenv("LINES")                          ' inherited ones go stale at the first resize, see SIGWINCH
+    unsetenv("COLUMNS")
     ' gsh -u [--] script args : the #! line of a compiled script. Only gb.scripter is needed, the
     ' rest of the start up (components, shared memory, image, profile) is skipped to start as fast as gbs3
     Dim iRunArg As Integer = Application.Args.All.Find("-u")
@@ -2311,7 +2336,7 @@ Private Sub ShowEditedLine(sLine As String)
     If Not getline.isTerminal Then Return
     getline.WritePrompt(SetBlockIndent())
     If SharedMem["usehighlight"] Then
-        Print ConsoleHighlight.ToANSI(sLine)
+        Print TermAnsi(ConsoleHighlight.ToANSI(sLine))
     Else
         Print sLine
     Endif
@@ -2335,6 +2360,162 @@ Private Sub MakePrivate(sName As String)
     If SharedMem.Exist(sName) Then vValue = SharedMem[sName]
     SharedMem.AddPrivate(sName)
     If Not SharedMem.Exist(sName) Then SharedMem[sName] = vValue
+
+End
+
+'' Gambas code rewritten and indented for a listing: each line as the gambas highlighter rewrites it (case of
+'' keywords, spaces), indented by the blocks it is in with $blockindent. The rules are the IDE's (MPrettyCode):
+'' subs and structures at the left, Select indents its Case lines, a line ending in an operator continues on the
+'' next. Lines starting with # and the "Executed on" line of execprog stay as they are. A gsh class file,
+'' Class Name ... End Class, has its subs one step in
+Public Sub IndentGambas(sCode As String) As String
+
+    Dim hLight As TextHighlighter = ConsoleHighlight
+    Dim bRewrite As Boolean = hLight.CanRewrite
+    Dim sUnit As String = SharedMem["blockindent"]
+    Dim aOut As New String[]
+    Dim aWords As String[]
+    Dim aLast As String[]
+    Dim sLine, sFirst, sTwo As String
+    Dim iLevel, iNext, iLine, iThen As Integer
+    Dim bContinue, bContinued As Boolean
+    Dim iBase As Integer                                   ' 1 inside Class Name ... End Class
+    Dim bClassFile As Boolean                              ' the text has an End Class line
+    Dim bClassOpened As Boolean
+    Dim aLines As String[] = Split(sCode, "\n")
+
+    If Not sUnit Then sUnit = "  "
+    For Each sLine In aLines
+        If Split(UCase(Trim(sLine)), " \t", "", True).Join(" ") = "END CLASS" Then
+            bClassFile = True
+            Break
+        Endif
+    Next
+    hLight.CanRewrite = True
+    For Each sLine In aLines
+        sLine = Trim(sLine)
+        If sLine = "" Or If sLine Begins "#" Or If sLine Begins "Executed on" Then
+            aOut.Add(sLine)
+            Continue
+        Endif
+        If sLine Begins "'" Then                          ' a comment line at the indent of the code around it
+            aOut.Add(String(iLevel, sUnit) & sLine)
+            Continue
+        Endif
+        aLast = New String[]
+        aWords = CodeWords(sLine, aLast)                   ' upper case words before any comment
+        sLine = Trim(aLast[0])                             ' the line rewritten
+        bContinued = bContinue
+        bContinue = False
+        iNext = iLevel
+        If aWords.Count Then
+            sFirst = aWords[0]
+            sTwo = sFirst
+            If aWords.Count > 1 Then sTwo &= " " & aWords[1]       ' not IIf: it reads aWords[1] for one word too
+            If bClassFile And If Not bClassOpened And If sFirst = "CLASS" And If aWords.Count = 2 Then   ' the class the file defines
+                bClassOpened = True
+                iBase = 1
+                iLevel = 0
+                iNext = 1
+            Else If bClassFile And If sTwo = "END CLASS" Then
+                iBase = 0
+                iLevel = 0
+                iNext = 0
+            Else If IsProcStart(aWords) Or If sFirst = "STRUCT" Or If ["PUBLIC STRUCT", "PRIVATE STRUCT"].Exist(sTwo) Then
+                iLevel = iBase
+                iNext = iBase + 1
+            Else If (sFirst = "END" And aWords.Count = 1) Or ["END SUB", "END FUNCTION", "END PROCEDURE", "END STRUCT"].Exist(sTwo) Then
+                iLevel = iBase
+                iNext = iBase
+            Else If sTwo = "END SELECT" Then
+                iLevel -= 2
+                iNext = iLevel
+            Else If aWords.Count = 2 And If aWords[1] = ":" Then  ' a label
+                iNext = iLevel
+                Dec iLevel
+            Else If sFirst = "IF" Then
+                iThen = aWords.Find("THEN")
+                If iThen < 0 Or If iThen = aWords.Max Then Inc iNext
+            Else If sFirst = "SELECT" Then
+                iNext = iLevel + 2
+            Else
+                If ["LOOP", "NEXT", "ENDIF", "END IF", "ELSE", "CASE", "DEFAULT", "WEND", "UNTIL", "END WITH", "CATCH", "FINALLY"].Exist(sFirst) Or If ["END IF", "END WITH"].Exist(sTwo) Then Dec iLevel
+                iNext = iLevel
+                If ["DO", "FOR", "ELSE", "SELECT", "CASE", "DEFAULT", "WHILE", "REPEAT", "WITH", "CATCH", "FINALLY"].Exist(sFirst) Then Inc iNext
+            Endif
+            If aLast.Count > 1 And If Len(aLast[1]) = 1 And If InStr("+-*/&=<>,^(", aLast[1]) Then
+                bContinue = Not (aLast[1] = "," And sFirst = "PRINT")
+            Endif
+        Endif
+        iLevel = Max(0, iLevel)
+        aOut.Add(String(iLevel + IIf(bContinued, 1, 0), sUnit) & sLine)
+        iLevel = Max(0, iNext)
+    Next
+    hLight.CanRewrite = bRewrite
+    Return aOut.Join("\n")
+
+Catch
+    hLight.CanRewrite = bRewrite
+    Return sCode                                           ' listed as it is rather than not at all
+
+End
+
+'' True when the words of a line start a sub: Sub, Function or Procedure after any of Public, Private, Static,
+'' Fast and Unsafe
+Private Sub IsProcStart(aWords As String[]) As Boolean
+
+    For Each sWord As String In aWords
+        If ["SUB", "FUNCTION", "PROCEDURE"].Exist(sWord) Then Return True
+        If Not ["PUBLIC", "PRIVATE", "STATIC", "FAST", "UNSAFE"].Exist(sWord) Then Return False
+    Next
+    Return False
+
+End
+
+'' The words and symbols of a line of Gambas code, upper case, up to a comment, cut where the gambas highlighter
+'' changes state and at spaces; strings stay one word. aInfo gets the line as the highlighter rewrote it when
+'' CanRewrite is on, then the last word
+Private Sub CodeWords(sLine As String, aInfo As String[]) As String[]
+
+    Dim aNoState As New Short[]
+    Dim aState As Byte[] = ConsoleHighlight.Run(sLine, aNoState)
+    Dim aWords As New String[]
+    Dim iComment As Integer = TextHighlighterTheme.GetStateIndex("Comment")
+    Dim iDoc As Integer = TextHighlighterTheme.GetStateIndex("Documentation")
+    Dim iString As Integer = TextHighlighterTheme.GetStateIndex("String")
+    Dim iPos As Integer = 1
+    Dim iCount, i As Integer
+    Dim sPart As String
+
+    If ConsoleHighlight.CanRewrite And If ConsoleHighlight.TextAfter Then sLine = ConsoleHighlight.TextAfter
+    If sLine Ends "\n" Then sLine = Left(sLine, -1)
+    aInfo.Add(sLine)
+    For i = 0 To aState.Max - 1 Step 2
+        iCount = aState[i + 1]
+        sPart = String.Mid(sLine, iPos, iCount)
+        iPos += iCount
+        If aState[i] = iComment Or If aState[i] = iDoc Then Break
+        If aState[i] = iString Then
+            aWords.Add(sPart)
+        Else
+            For Each sWord As String In Split(Trim(sPart), " \t", "", True)
+                aWords.Add(UCase(sWord))
+            Next
+        Endif
+    Next
+    If aWords.Count Then aInfo.Add(aWords.Last)
+    Return aWords
+
+End
+
+'' Highlighter output in the terminal's own colours where the theme has its defaults : the Normal text colour of
+'' the theme, black, is lost on a dark terminal and is the terminal's text colour instead, and a theme background
+'' is the terminal's background. Every coloured text gsh prints goes through it
+Public Sub TermAnsi(sAnsi As String) As String
+
+    sAnsi = Replace(sAnsi, $sNormalAnsi, "\e[39m")
+    If InStr(sAnsi, "\e[48;") Then sAnsi = RegExp.Replace(sAnsi, "\\x1b\\[48;[0-9;]*m", "\e[49m")
+    Return sAnsi
 
 End
 
@@ -2363,7 +2544,7 @@ Public Sub HighlightInput(sLine As String) As String
         sAnsi = hLight.ToANSI(sPart)
         hLight.CanRewrite = bRewrite
         If sAnsi Ends "\r\n\e[0m" Then sAnsi = Left(sAnsi, -6)
-        sResult &= Replace(sAnsi, $sNormalAnsi, "\e[39m")    ' normal text in the terminal's own colour, black is lost on a dark background
+        sResult &= TermAnsi(sAnsi)
     Next
 
     Return sResult
@@ -2866,7 +3047,7 @@ Public Sub IfReader(EndBlk As String[]) As Boolean
             If InList.count > 1 Then
                 InBuffer = InList[0]
                 If .usehighlight Then
-                    Original = Left(gsh.ConsoleHighlight.ToANSI(Inbuffer), -6)
+                    Original = Left(TermAnsi(gsh.ConsoleHighlight.ToANSI(Inbuffer)), -6)
                 Else
                     Original = InBuffer
                 Endif
@@ -2875,7 +3056,7 @@ Public Sub IfReader(EndBlk As String[]) As Boolean
                     If InList[i] <> ":;" Then
                         ReadQueue.Add(InList[i], 0)
                         If .usehighlight Then
-                            original &= " :; " & Left(gsh.ConsoleHighlight.ToANSI(InList[i]), -6)
+                            original &= " :; " & Left(TermAnsi(gsh.ConsoleHighlight.ToANSI(InList[i])), -6)
                         Else
                             Original &= " :; " & InList[i]
                         Endif
