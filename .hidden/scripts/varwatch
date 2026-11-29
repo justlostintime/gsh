@@ -18,6 +18,10 @@ Class SharedMemWaitQueue
 Class Mem
 Use "gb.ncurses", "westwood.sharedmem:3", "gb.signal"
 
+' gb.ncurses raises Screen_Resize on SIGWINCH but does not tell ncurses the new size, and ncurses only redraws
+' the cells it thinks changed : the size is set with resizeterm and the whole screen drawn again
+Extern clearok(hWin As Pointer, bOn As Boolean) As Integer In "libncursesw:6"
+
 Private Const NewSeconds As Float = 3.0                 ' how long a new variable stays green
 Private Const GoneSeconds As Float = 5.0                ' how long a freed variable stays, red
 Private Const ChangedSeconds As Float = 2.0             ' how long a changed value stays yellow
@@ -184,7 +188,31 @@ End
 
 Public Sub MyScreen_Resize()
 
-  $hWin.Resize(Screen.Width, Screen.Height)
+  FitScreen(True)
+
+End
+
+'' Make ncurses and the window the size of the terminal, read from the terminal itself, and draw all of it
+'' again : the terminal may have moved or wrapped what was on it. Without bForce only when the size changed,
+'' the timer checks it in case a resize signal came while ncurses was busy
+Private Sub FitScreen(Optional bForce As Boolean)
+
+  Dim iW, iH As Integer
+  Dim pCurScr As Pointer
+
+  Try iW = File.Out.Term.Width
+  Try iH = File.Out.Term.Height
+  If iW < 1 Or iH < 1 Then
+    iW = Screen.Width
+    iH = Screen.Height
+  Endif
+  If Not bForce And If iW = Screen.Width And If iH = Screen.Height And If $hWin.Width = iW And If $hWin.Height = iH Then Return
+
+  If iW <> Screen.Width Or If iH <> Screen.Height Then Screen.Resize(iH, iW)
+  $hWin.Move(0, 0)
+  $hWin.Resize(iW, iH)
+  Try pCurScr = Pointer@(System.GetExternSymbol("libtinfo:6", "curscr"))
+  If pCurScr Then clearok(pCurScr, True)          ' the next refresh clears the screen and draws every cell
   Redraw()
 
 End
@@ -221,6 +249,7 @@ Public Sub Ticker_Timer()
     bChanged = True
   Next
 
+  FitScreen()                                           ' a resize that gb.ncurses did not report
   SharedMem.CheckNotify()                               ' events that came in while the loop was busy
   Dim aRead As String[]
   If $iTicks Mod 8 = 0 Then                             ' every 2 seconds all of them, else the ones on the screen
