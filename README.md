@@ -27,6 +27,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 3: the `donut` sub is faster, adapts to the terminal size and shifts colour
 - 1.8.5 package revision 4: block endings typed at the prompt are redrawn at the indent of the block they close
 - 1.8.5 package revision 5: no blank line after a block ending; after upgrading from an older version, `update` turns highlighting as you type on
+- 1.8.5 package revision 6: resizing the window while highlighting as you type no longer draws a second prompt on the same line
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 
