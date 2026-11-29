@@ -63,21 +63,14 @@ End
 Public Sub AskSearchItem() As Variant ' uses the search index
 
     Dim Index As Integer = 0
-    Dim sIndex As String
 
     If SearchIndex.count = 0 Then Return ""
     If SearchIndex.count = 1 Then
         SearchCommand = SearchIndex[0]
         Return SearchResults[SearchIndex[0]]
     Endif
-    Print "Please select Choice using number"
-    For Each s As String In SearchIndex
-        Print index; ")";; s
-        Inc Index
-    Next
-    Line Input sIndex
-    Try index = CInt(sIndex)
-    If Error Then Return ""
+    Index = TermMenu.Choose(SearchIndex, ("Please select a choice"))   ' arrows and Enter, or the number
+    If Index < 0 Then Return ""
     SearchCommand = SearchIndex[Index]
     Return SearchResults[SearchIndex[index]]
 
@@ -241,7 +234,7 @@ Private Sub GetLiveHelp(msymbol As String[], defInfo As String[], Title As Strin
         helptxt = "NAME\n\t" & Upper(Title) & "\n\nSYNOPSIS\n\t" & SynText & Synopsis & "\n\nDESCRIPTION\n" & Description & "\n\nSEE\n" & "\t" & defInfo[1] & "\n" & SeeAlso
     Else
         ' Return ch.ToConsole(helptxt)
-        Return ch.ToANSI(SynText) & Synopsis
+        Return gsh.TermAnsi(ch.ToANSI(SynText)) & Synopsis
     Endif
 
     Return helpTxt
@@ -320,7 +313,7 @@ Public Sub SortedInCol(AList As String[]) As String
 
     colwidth += 2
 
-    colcount = CInteger(env["COLUMNS"]) / colwidth
+    colcount = Max(1, gsh.TermWidth() \ colwidth)
     colperiod = allindex.count / colcount
     colperiod += IIf(allindex.count - (colcount * colperiod) > 0, 1, 0)
     For i As Integer = 0 To colperiod - 1
@@ -417,7 +410,7 @@ Private Sub GetHtmlPage(sSource As String, CmdName As String, Optional DoPrint A
         HelpFromHtml &= s & "\n"
         If s Like "Example" Or If s Like "Examples" Then
             ' HelpFromHtml &= ch.ToConsole(Sections[Replace(s, " ", "")])
-            HelpFromHtml &= ch.ToANSI(Sections[Replace(s, " ", "")])
+            HelpFromHtml &= gsh.TermAnsi(ch.ToANSI(Sections[Replace(s, " ", "")]))
         Else
             HelpFromHtml &= Sections[Replace(s, " ", "")]
         Endif

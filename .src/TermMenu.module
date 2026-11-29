@@ -1,0 +1,188 @@
+' Gambas module file
+
+'' A list to choose from in the terminal. Up and Down, PageUp, PageDown, Home and End move the highlight and Enter
+'' takes it; typing the number of an entry moves the highlight to it, Enter takes it. Esc, q or Ctrl-C cancel.
+'' Without a terminal the numbered list is printed and a number read.
+
+Extern tcgetattr(iFd As Integer, pTermios As Pointer) As Integer In "libc:6"
+Extern tcsetattr(iFd As Integer, iWhen As Integer, pTermios As Pointer) As Integer In "libc:6"
+Extern sysread(iFd As Integer, pBuf As Pointer, iCount As Long) As Long In "libc:6" Exec "read"
+
+Private Const TermiosSize As Integer = 64       ' struct termios is 60 bytes on Linux
+Private Const LFlagOffset As Integer = 12       ' c_lflag
+Private Const CCOffset As Integer = 17          ' c_cc, VTIME is c_cc[5] and VMIN c_cc[6]
+Private Const ISIG As Integer = 1
+Private Const ICANON As Integer = 2
+Private Const ECHO As Integer = 8
+
+Private $aItems As String[]
+Private $iSel As Integer
+Private $iTop As Integer
+Private $iRows As Integer
+Private $sNumber As String
+
+'' The index of the entry chosen in aItems, -1 when cancelled. The entries are numbered from 0
+Public Sub Choose(aItems As String[], Optional sTitle As String) As Integer
+
+    Dim pSaved, pRaw As Pointer
+    Dim iResult As Integer = -1
+    Dim sKey As String
+    Dim i As Integer
+
+    If aItems.Count = 0 Then Return -1
+    If Not File.In.IsTerm Or If Not File.Out.IsTerm Then Return AskNumber(aItems, sTitle)
+
+    pSaved = Alloc(TermiosSize)
+    pRaw = Alloc(TermiosSize)
+    If tcgetattr(0, pSaved) <> 0 Then
+        Free(pSaved)
+        Free(pRaw)
+        Return AskNumber(aItems, sTitle)
+    Endif
+    For i = 0 To TermiosSize - 1
+        Byte@(pRaw + i) = Byte@(pSaved + i)
+    Next
+    Integer@(pRaw + LFlagOffset) = Integer@(pRaw + LFlagOffset) And Not (ICANON Or ECHO Or ISIG)   ' keys one by one, not shown, Ctrl-C a key
+    Byte@(pRaw + CCOffset + 6) = 1              ' VMIN: a read waits for one byte
+    Byte@(pRaw + CCOffset + 5) = 0              ' VTIME: no time out
+    tcsetattr(0, 0, pRaw)
+
+    $aItems = aItems
+    $iSel = 0
+    $iTop = 0
+    $sNumber = ""
+    $iRows = Min(aItems.Count, Max(3, gsh.TermHeight() - 3))   ' the title and the help line stay on the screen
+
+    If sTitle Then Print sTitle
+    Print ("Up/Down and Enter, or the number and Enter; Esc cancels")
+    Draw(True)
+
+    Do
+        sKey = ReadKey()
+        Select Case sKey
+            Case "\e[A", "\eOA"
+                Dec $iSel
+                $sNumber = ""
+            Case "\e[B", "\eOB"
+                Inc $iSel
+                $sNumber = ""
+            Case "\e[5~"
+                $iSel -= $iRows
+                $sNumber = ""
+            Case "\e[6~"
+                $iSel += $iRows
+                $sNumber = ""
+            Case "\e[H", "\eOH", "\e[1~"
+                $iSel = 0
+                $sNumber = ""
+            Case "\e[F", "\eOF", "\e[4~"
+                $iSel = aItems.Max
+                $sNumber = ""
+            Case "\r", "\n"
+                iResult = $iSel
+                Break
+            Case "\e", "q", "Q", "\x03", "\x04"
+                Break
+            Case "\x7f", "\b"
+                If $sNumber Then
+                    $sNumber = Left($sNumber, -1)
+                    If $sNumber Then $iSel = CInt($sNumber)
+                Endif
+            Case Else
+                If Len(sKey) = 1 And If sKey >= "0" And If sKey <= "9" Then
+                    $sNumber &= sKey
+                    If CInt($sNumber) > aItems.Max Then $sNumber = sKey   ' past the last entry: the digit starts a new number
+                    $iSel = CInt($sNumber)
+                Endif
+        End Select
+        Draw()
+    Loop
+
+    Erase()
+    tcsetattr(0, 0, pSaved)
+    Free(pSaved)
+    Free(pRaw)
+    If iResult >= 0 Then Print "> "; aItems[iResult]
+    Return iResult
+
+Catch
+    If pSaved Then
+        tcsetattr(0, 0, pSaved)                 ' the terminal is never left in raw mode
+        Free(pSaved)
+    Endif
+    If pRaw Then Free(pRaw)
+    Error.Propagate()
+
+End
+
+'' The numbered list and a number read, the way it works without a terminal
+Private Sub AskNumber(aItems As String[], sTitle As String) As Integer
+
+    Dim sIndex As String
+    Dim iIndex As Integer
+
+    If sTitle Then Print sTitle
+    For iIndex = 0 To aItems.Max
+        Print iIndex; ")";; aItems[iIndex]
+    Next
+    Line Input sIndex
+    Try iIndex = CInt(sIndex)
+    If Error Or If iIndex < 0 Or If iIndex > aItems.Max Then Return -1
+    Return iIndex
+
+End
+
+'' The bytes of one key: a sequence such as ESC [ A comes in one read. Empty when the read was interrupted, by a
+'' resize for example: the list is drawn again
+Private Sub ReadKey() As String
+
+    Dim pBuf As Pointer = Alloc(16)
+    Dim iCount As Long = sysread(0, pBuf, 16)
+    Dim sKey As String
+
+    For i As Integer = 0 To iCount - 1
+        sKey &= Chr(Byte@(pBuf + i))
+    Next
+    Free(pBuf)
+    Return sKey
+
+End
+
+'' The visible part of the list, the highlighted entry in reverse video, then a status line with the cursor at its
+'' end. bFirst: printed where the cursor is, otherwise over the list drawn before
+Private Sub Draw(Optional bFirst As Boolean)
+
+    Dim sOut As String
+    Dim iWidth As Integer = gsh.TermWidth()
+    Dim sText As String
+    Dim i As Integer
+
+    $iSel = Max(0, Min($iSel, $aItems.Max))
+    If $iSel < $iTop Then $iTop = $iSel
+    If $iSel >= $iTop + $iRows Then $iTop = $iSel - $iRows + 1
+
+    If Not bFirst Then sOut = "\r\e[" & CStr($iRows) & "A"
+    For i = $iTop To $iTop + $iRows - 1
+        sText = Format(i, "###0") & ") " & $aItems[i]
+        If String.Len(sText) > iWidth - 3 Then sText = String.Left(sText, iWidth - 4) & "~"
+        If i = $iSel Then
+            sOut &= "\r\e[K> \e[7m" & sText & "\e[0m\n"
+        Else
+            sOut &= "\r\e[K  " & sText & "\n"
+        Endif
+    Next
+    sOut &= "\r\e[K  " & CStr($iSel) & " of 0-" & CStr($aItems.Max)
+    If $aItems.Count > $iRows Then sOut &= "  (" & CStr($iTop) & "-" & CStr($iTop + $iRows - 1) & " shown)"
+    If $sNumber Then sOut &= "  number: " & $sNumber
+    Print sOut;
+    Flush
+
+End
+
+'' Wipe the list and its status line, the cursor goes to where the list started
+Private Sub Erase()
+
+    Print "\r\e[" & CStr($iRows) & "A\e[J";
+    Flush
+
+End
