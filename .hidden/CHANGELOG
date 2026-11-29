@@ -1,3 +1,6 @@
+* Sun Nov 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 6 (1.8.5-6, 1.8.5-0ubuntu6): resizing the window while highlighting as you type no longer draws a second prompt on the same line; the manual pdf names the revision 5 packages
+
 * Sat Nov 28 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 5 (1.8.5-5, 1.8.5-0ubuntu5): highlighting as you type is turned on again for users of versions before 1.8.5 after they run update
 - no blank line after a block ending redrawn at its indent
