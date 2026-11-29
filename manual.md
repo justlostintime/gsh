@@ -2809,6 +2809,47 @@ Returns 'true' if write, 'false' otherwise.\
 
 varwr \$a \$b ....
 
+### varwatch: Watch the Shared Variables Live
+
+varwatch is a full screen terminal program that shows the variables of a
+shared memory segment as they are made, changed and freed, in any
+process that uses the segment. It is installed with gsh in
+`/usr/share/gsh/scripts`:
+
+```
+/usr/share/gsh/scripts/varwatch          # gsh's segment, <username>gsh
+/usr/share/gsh/scripts/varwatch zqtest   # a gsh started with gsh -s zqtest
+```
+
+Run it in a second terminal while gsh or a program using the SharedMem
+library runs. The segment must exist already: varwatch only reads it, and
+ends with a message when there is no such segment.
+
+The screen shows:
+
+- two status lines: the segment, the number of variables, how many were
+  made, freed and changed since varwatch started, and the free, total and
+  used variable memory
+- a table of every variable with its name, type and the start of its value,
+  sorted by name. New variables are green for 3 seconds, changed values
+  yellow for 2 seconds, freed variables red for 5 seconds before they go
+- the last 8 events at the bottom: `+` made, `~` changed, `-` freed, each
+  with the time
+
+Values are read again 4 times a second for the rows on the screen and every
+2 seconds for all of them. A resize of the terminal redraws the whole
+screen at the new size.
+
+Keys: q, Esc, Ctrl-C or Ctrl-D quit; Up, Down, PageUp, PageDown and Home
+scroll the table; c clears the event log.
+
+Not shown: the private copies of other gsh trees (`name@pid`), gsh's
+stored subs, classes and structures (`sub.`, `class.`, `struct.`) and
+names starting with `#`, the library's own variables among them.
+
+varwatch needs the gb.ncurses component: on Ubuntu and Debian install
+`gambas3-gb-ncurses`.
+
 ### Job control
 
 Job control allows the user to keep track of jobs executing in
