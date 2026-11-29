@@ -2819,7 +2819,7 @@ Private Sub AndOrPart(sQueued As String) As String
 
 End
 
-Private MultyParse As New ParseParm(False, [":;"],["\"", "\"", "[", "]", "'", "'", "(", ")"], ["\n"], True)   ' a :; inside ( ) belongs to a !( ... ) command group
+Private MultyParse As New ParseParm(False, [":;"], ["\"", "\"", "[", "]", "'", "'", "(", ")"], ["\n"], True)   ' a :; inside ( ) belongs to a !( ... ) command group
 Private ErrorParse As New ParseParm(False, [""], ["\"", "\"", "`", "`"], ["\n", "\t", " "], False)
 
 '' Not Fast: compiled, this one method took 14 s of gcc time at every JIT compile of gsh, for no measurable
