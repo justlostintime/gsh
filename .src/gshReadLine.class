@@ -501,10 +501,21 @@ Public Sub CancelLine(Optional bNewPrompt As Boolean = True)
 
 End
 
-'' The window was resized while the prompt waits, readline only sees SIGWINCH between keys
+'' The window was resized while the prompt waits, readline only sees SIGWINCH between keys.
+'' With live highlighting rl_redisplay_function is HighlightRedisplay, and for a custom display function
+'' rl_resize_terminal only calls rl_forced_update_display : that takes the cursor to be at column 0 and
+'' draws a second prompt after the first on the same line. Readline's own function is put back for the
+'' resize, so readline wipes the line and draws it again at the start, then the colours are painted over it
 Public Sub Resize()
 
-    rl_resize_terminal()
+    If $bLive Then
+        Pointer@($pRedisplayVar) = $pRedisplayDefault
+        rl_resize_terminal()
+        Pointer@($pRedisplayVar) = $pRedisplayHook
+        HighlightRedisplay()
+    Else
+        rl_resize_terminal()
+    Endif
 
 End
 
