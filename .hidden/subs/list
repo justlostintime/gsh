@@ -37,13 +37,17 @@ Private Sub doListing(Command As String)
       Endif
     Endif
   Else
-    ListProg = sharedmem.Lambda & "\n"
-    ListProg &= sharedmem.execprog
+    ListProg = sharedmem.execprog                       ' it holds the lambdas the program used; $lambda keeps every
+                                                        ' lambda typed in the session, they were listed before it
   Endif
 
   'print "Listing for ";;quote(command);;"from";;listpath
+  ListProg = gsh.IndentGambas(ListProg)                 ' rewritten by the highlighter and indented by blocks
   If file.out.isterm Then
-      Print txthigh.ToAnsi(ListProg)
+      Dim bRewrite As Boolean = txthigh.CanRewrite
+      txthigh.CanRewrite = False                        ' rewritten already, the Executed on line must stay as it is
+      Print gsh.TermAnsi(txthigh.ToAnsi(ListProg))
+      txthigh.CanRewrite = bRewrite     ' in the terminal's own text colour, not the theme's black
   Else
       Print ListProg
   Endif

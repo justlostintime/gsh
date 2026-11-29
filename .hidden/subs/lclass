@@ -35,14 +35,15 @@ Endif
 
 If varname <> "" And If Not InStr(varname, "*") Then
 	If allsubs.exist(varname) Then
-		Print varname;; "in";; allsubs[varname][0]
+		Dim sTitle As String = "' " & varname & ": " & allsubs[varname][0]    ' a comment title: where it was found
+		If allsubs[varname][0] <> "In-Mem" Then sTitle &= ", " & allsubs[varname][1]
 		If allsubs[varname][0] <> "In-Mem" Then
-        Print GetHighlight.ToConsole(clsubgetfile(allsubs[varname][1]).join("\n"))
+        Print GetHighlight.ToConsole(sTitle & "\n" & GetHighlight.Indent(clsubgetfile(allsubs[varname][1]).join("\n")))
 		Else
 		    if allstruct.exist(varname) then
-		      Print GetHighlight.ToConsole(.["struct." & varname])
+		      Print GetHighlight.ToConsole(sTitle & "\n" & GetHighlight.Indent(.["struct." & varname]))
 		    else
-		      Print GetHighlight.ToConsole(.["class." & varname])
+		      Print GetHighlight.ToConsole(sTitle & "\n" & GetHighlight.Indent(.["class." & varname]))
 		    Endif
 		Endif
 		Return True
@@ -76,8 +77,8 @@ If Not ShowDetail Then
   colwidth += 2
 
   Dim iTermWidth As Integer = 0
-  Try iTermWidth = CInteger(env["COLUMNS"])              ' COLUMNS is not set when run from a script
-  If iTermWidth <= 0 Then Try iTermWidth = File.Out.Term.Width
+  Try iTermWidth = File.Out.Term.Width                   ' gsh does not export COLUMNS
+  If iTermWidth <= 0 Then Try iTermWidth = File.In.Term.Width   ' output redirected: the terminal of the input
   If iTermWidth <= 0 Then iTermWidth = 80
   colcount = Max(1, iTermWidth / colwidth)
   colperiod = allindex.count / colcount

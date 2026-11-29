@@ -6,8 +6,40 @@ Class Gshhighlight
 
   Public highlighter As Texthighlighter = texthighlighter["gambas"]
 
+  '' The text highlighted in the terminal's own colours where the theme has its defaults: the Normal text
+  '' colour of the theme, black, is lost on a dark terminal and is the terminal's text colour instead, and a
+  '' theme background is the terminal's background, as gsh does for the line typed
   Public Sub ToConsole(text As String) As String
-   Return highlighter.ToAnsi(text)
+
+    Dim sAnsi As String = highlighter.ToAnsi(text)
+    Dim sPlain As String = highlighter.ToAnsi("zqplain")     ' a name: drawn in the Normal style of the theme
+    Dim iStart, iEnd As Integer
+
+    If sPlain Begins "\e[38;2;" Then sAnsi = Replace(sAnsi, Left(sPlain, InStr(sPlain, "m")), "\e[39m")
+    iStart = InStr(sAnsi, "\e[48;")
+    While iStart                                             ' ESC [ 48 ; ... m, a background colour
+      iEnd = InStr(sAnsi, "m", iStart)
+      If iEnd = 0 Then Break
+      sAnsi = Left(sAnsi, iStart - 1) & "\e[49m" & Mid(sAnsi, iEnd + 1)
+      iStart = InStr(sAnsi, "\e[48;", iStart + 1)
+    Wend
+    Return sAnsi
+
+  End
+
+  '' Gambas code rewritten and indented by blocks with gsh.IndentGambas, as list shows it. Found when it runs:
+  '' a program gsh compiles to run on its own has no gsh class, the text is returned as it is
+  Public Sub Indent(text As String) As String
+
+    Dim hGsh As Object
+    Dim sIndented As String
+
+    Try hGsh = Classes["gsh"]
+    If Not hGsh Then Return text
+    Try sIndented = Object.Call(hGsh, "IndentGambas", [text])
+    If Error Or If Not sIndented Then Return text
+    Return sIndented
+
   End
 
 End Class
