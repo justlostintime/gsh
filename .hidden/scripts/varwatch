@@ -1,4 +1,4 @@
-#!/usr/bin/env gbs3
+#!/usr/bin/env -S gsh -u --
 ' varwatch: show the variables of a shared memory segment as they are made and freed
 '
 ' Usage:  varwatch [segment]        without a name the segment of gsh, User.Name & "gsh", as gsh uses
