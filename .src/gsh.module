@@ -63,6 +63,7 @@ Public InLineCommand As String = ""
 Public VarCommandSource As String = ""
 Public LocalFunRun As String = ""
 Private bRunCompiled As Boolean = False                                     ' gsh -u : run a compiled script and quit
+Private $hRunScript As Process                                             ' gsh -u : the script running, signals are passed on to it
 Public cmdLineParameters As String[]                                       ' the arguments only, $1 ... $n
 Public LastBgPid As Integer = 0                                          ' $! : the process id of the last background job, 0 none yet
 Public ArgZero As String = "gsh"                                           ' $0 : the script file, the variable run by -f, or gsh
@@ -206,6 +207,11 @@ Public Sub application_signal(sig As Integer)
     '   signal[Signal.SIGINT].catch
     '   Signal[Signal.SIGHUP].catch
     ' Print " Signal "; sig
+
+    If $hRunScript Then                                   ' gsh -u : the script gets it, gsh -u ends when the script ends
+        If $hRunScript.State = Process.Running Then Try Signal.Send($hRunScript.Handle, sig)
+        Return
+    Endif
 
     Select Case sig
 
@@ -476,7 +482,22 @@ Private Sub RunCompiledScript()
         sScript = Application.Dir &/ IIf(sScript Begins "./", Mid(sScript, 3), sScript)   ' the directory gsh -u started in
     Endif
     Dim aScriptArgs As String[] = cmdLineParameters.Copy(1, cmdLineParameters.Count - 1)
-    Dim vResult As Variant = ScripterRun(sScript, [], aScriptArgs)
+    ' the script runs in its own gbr3 process: kill, SIGHUP or SIGINT sent to gsh -u alone are passed on to it, or
+    ' gsh -u ended and the script went on running
+    Signal[Signal.SIGTERM].Catch
+    Signal[Signal.SIGHUP].Catch
+    Signal[Signal.SIGINT].Catch
+    Signal[Signal.SIGQUIT].Catch
+    Dim vResult As Variant = ScripterRun(sScript, [], aScriptArgs, True)
+    If TypeOf(vResult) = gb.Object And If vResult Is Process Then
+        $hRunScript = vResult
+        While $hRunScript.State = Process.Running
+            Wait 0.1
+        Wend
+        vResult = $hRunScript.Value
+        If $hRunScript.State = Process.Crashed Then vResult = 128 + vResult   ' ended by a signal: 128 + its number, as shells give
+        $hRunScript = Null
+    Endif
 
     Dim bCompileError As Boolean = False
     For Each err As CompileErrorMsg In ScriptCompileErrors
