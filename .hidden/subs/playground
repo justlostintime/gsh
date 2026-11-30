@@ -5,6 +5,8 @@ Sub playground(...)
 '' if no name supplied then present a list of available
 '' playground programs to select from and run
 
+ Dim editbuffer As String
+ 
 Try component.load("gb.net")
 If Error Then
   Print "Playground requires gb.net and gb.net.curl be installed"
@@ -16,95 +18,93 @@ If Error Then
  Return
 Endif
 
+Try component.load("gb.util")
+If Error Then
+  Print "Playground requires gb.util be installed"
+ Return
+Endif
+
 Try class.load("httpClient")
 If Error Then
   Print "Playground was unable to load the class httpClient"
   Return
 Endif
 
+Try class.load("shell")
+If Error Then
+  Print "Playground was unable to load the class Shell"
+  Return
+Endif
+
 With sharedmem
-Print "\ec"
-Static Private hClient As New HttpClient
-Private BaseUrl As String
-Private STable As New String[]
-Static Private Examples As New Collection
-Static Private Choices As New String[]
-Static Private TheIndex As New String[]
+ Print "\ec"
+ Static Private hClient As New HttpClient
+ Private BaseUrl As String
+ Private STable As New String[]
+ Static Private Examples As New Collection
+ Static Private Choices As New String[]
+ Static Private TheIndex As New String[]
 
-sTable.clear()
-Choices.clear()
-TheIndex.clear()
+ sTable.clear()
+ Choices.clear()
+ TheIndex.clear()
+ Print "Listing Playground Examples"
+ If Not Exist(user.home &/ "vars/playground") Then
+   shell.Mkdir(user.home &/ "vars/playground")
+ Endif
 
-'BaseUrl = "https://gambas.one/playground/examplesmobile.html"
-'Private gClient As New HttpClient As "responses"
-'hClient.URL = BaseUrl
-'hClient.Async = False
-'hClient.TimeOut = 60
-'hClient.Get()
-
-Print "Listing Playground Examples"
  Dim pindex As File
  pindex = Open "/usr/share/gsh/examples/PlayGroundIndex" For Read
  examples = Read #pindex As Collection
  Close pindex
-
-'If hClient.Status = 0 Then
-'   Dim x As Integer
-'   Print "Process Response"
-'   ScrapeTextLines()
-'   BuildExample()
-   Choices = New String[]
-   Dim index As Integer = 1
-   For Each s As String In examples
+ Choices = New String[]
+ Dim index As Integer = 1
+ For Each s As String In examples
      choices.push(Examples.key)
      TheIndex.push(Subst("&1) &2", Format(index, "##0"), examples.key))
      Inc index
-   Next
-'Else
-'   Print "Unable to get playground list"
-'   Return
-'Endif
+ Next
 
-DisplayListing(TheIndex)
-Print
+ DisplayListing(TheIndex)
+ Print
 
-Dim answer As String
-retryAnswer:
-Print "Enter the Number of the example you would like to work with 0 or Q to quit? > ";
-Flush
-Line Input answer
-If answer = 0 Or If answer == "q" Then Return
-If Not IsNumber(answer) Or If CInt(answer) > Choices.count Or If CInt(answer) < 1 Then
+ Dim answer As String
+ retryAnswer:
+ Print "Enter the Number of the example you would like to work with 0 or Q to quit? > ";
+ Flush
+ Line Input answer
+ If answer = 0 Or If answer == "q" Then Return
+ If Not IsNumber(answer) Or If CInt(answer) > Choices.count Or If CInt(answer) < 1 Then
     Print "Invalid Selection"
     Goto retryAnswer
-Endif
+ Endif
 
-If Not Exist(user.home &/ "vars/playground")
+ If Not Exist(user.home &/ "vars/playground")
       Mkdir User.home &/ "vars/playground"
-Endif
+ Endif
 
-Dim filename As String = Lower(Replace(Choices[CInt(answer) - 1], " ", "_"))
-filename = Replace(filename, "-", "_")
-filename = Replace(filename, "'", "_")
-filename = Replace(filename, "/", "_")
-If IsNumber(filename[0]) Then filename = "p_" & filename
-Dim savepath As String = user.home &/ "vars/playground" &/ filename
+ Dim filename As String = Lower(Replace(Choices[CInt(answer) - 1], " ", "_"))
+ filename = Replace(filename, "-", "_")
+ filename = Replace(filename, "'", "_")
+ filename = Replace(filename, "/", "_")
+ If IsNumber(filename[0]) Then filename = "p_" & filename
+ Dim savepath As String = user.home &/ "vars/playground" &/ filename
+ If Exist(savepath) Then
+   editbuffer = file.load(savepath)              ' look for cached version of playground example
+   Print "Load Cached copy of";; filename
+ Else
+   editbuffer = FetchExample(Choices[CInt(answer) - 1])
+   file.save(savepath, editbuffer)               ' save to cache directory
+   Print "Cached copy of "; filename;; "at";; savepath
+ Endif
 
-Dim editbuffer As String
-If Exist(savepath) Then
-    editbuffer = file.load(savepath)
-   'exec [sharedmem["$editor"],savepath] wait
-   SaveSub(filename, Editbuffer)
-Else
-   editbuffer = editExample(Choices[CInt(answer) - 1])
-Endif
+ Print "Fetched and loaded "; filename
+ SaveSub(filename, Editbuffer)                 ' reset any old edited copy, in memory only
 
-SaveSub(filename, editbuffer)
-
-Print "\ec"
-Print "Function loaded it may be executed by entering : "; filename
-Print " or edited by entering : edit " & filename
-End With
+ 'Print "\ec"
+ Print "Function loaded it may be executed by entering : "; filename
+ Print " or edited by entering : edit " & filename
+ End With
 End
 
 Sub SaveSub(sname As String, editbuffer As String)
@@ -112,13 +112,6 @@ Sub SaveSub(sname As String, editbuffer As String)
    sharedmem["sub." & sname] = editbuffer
 End
 
-Sub ScrapeTextLines()
-
-For Each g As String In hClient.Lines
-  If RegExp.Match(Left(g, 15), ".*<td.*") Then FindText(g)
-Next
-
-End
 
 Sub FindText(g As String)
 
@@ -140,28 +133,20 @@ Public Sub BuildExample()
   Next
 End
 
-Sub editexample(index As String) As String
+Sub FetchExample(index As String) As String
    With sharedmem
-   Dim MyUrl As String = "https://api.github.com/gists/" &/ Examples[Index]
-   Dim response As String = httpclient.download(MyUrl)
-   Dim jsondb As Variant
-   jsondb = json.Decode(response, True)
-   Dim EditBuffer As String = ""
-   For Each v As Variant In jsondb["files"]
+    Dim MyUrl As String = "https://api.github.com/gists/" &/ Examples[Index]
+    Dim response As String = httpclient.download(MyUrl)
+    Dim jsondb As Variant
+    jsondb = json.Decode(response, True)
+    Dim EditBuffer As String = ""
+    For Each v As Variant In jsondb["files"]
       Try EditBuffer &= v["content"]
       If Error Then
            Error Error.text;; ":";; Error.where
       Endif
-   Next
-
-   Dim filename As String = Replace(index, " ", "_")
-   Dim savepath As String
-   savepath = user.home &/ "vars/playground" &/ filename
-   'file.save(SavePath,EditBuffer)
-   'exec [ sharedmem["$editor"], savepath] wait
-   'Print "Saved to :";;Savepath
-   'SaveSub(filename,Editbuffer)
-   Return editbuffer
+    Next
+    Return editbuffer
    End With
 End
 
@@ -180,10 +165,12 @@ Public Sub DisplayListing(AllIndex As String[])
 
   colwidth += 2
 
-  termWidth = file.out.term.width
-  colcount = termWidth / colwidth
-  colperiod = allindex.count / colcount
-  colperiod += IIf(allindex.count - (colcount * colperiod) > 0, 1, 0)
+  ' the size of the terminal now, as gsh's TermWidth: stdout, stdin when it is redirected, 80 without one
+  Try termWidth = File.Out.Term.Width
+  If termWidth <= 0 Then Try termWidth = File.In.Term.Width
+  If termWidth <= 0 Then termWidth = 80
+  colcount = Max(1, termWidth \ colwidth)                         ' a name wider than the screen: one column
+  colperiod = (allindex.count + colcount - 1) \ colcount          ' rows, rounded up
   For i As Integer = 0 To colperiod - 1
      For j As Integer = 0 To colcount - 1
        CurrentElement = i + (j * colperiod)
