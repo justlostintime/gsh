@@ -19,6 +19,7 @@ Public GshHelpIndex As New String[]
 Public SearchResults As New Collection(gb.ignorecase)
 Public SearchIndex As New String[]
 Public SearchCommand As String = ""
+Public SearchCancelled As Boolean           ' the list of matches was shown and left with Esc: nothing more to show
 
 Public Sub LoadHelp()
 
@@ -64,13 +65,17 @@ Public Sub AskSearchItem() As Variant ' uses the search index
 
     Dim Index As Integer = 0
 
+    SearchCancelled = False
     If SearchIndex.count = 0 Then Return ""
     If SearchIndex.count = 1 Then
         SearchCommand = SearchIndex[0]
         Return SearchResults[SearchIndex[0]]
     Endif
     Index = TermMenu.Choose(SearchIndex, ("Please select a choice"))   ' arrows and Enter, or the number
-    If Index < 0 Then Return ""
+    If Index < 0 Then
+        SearchCancelled = True
+        Return ""
+    Endif
     SearchCommand = SearchIndex[Index]
     Return SearchResults[SearchIndex[index]]
 

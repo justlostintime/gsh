@@ -5072,6 +5072,7 @@ Public Sub printHelp(Optional command As String = "")
         command = Trim(Replace(command, "help", "", gb.ignorecase))
         HelpTxt = HelpSystem.GetHelpDetailedText(command)
         If HelpTxt = "" Then
+            If HelpSystem.SearchCancelled Then Return    ' Esc in the list of matches
             Exec ["man", command] Wait
             Return
         Endif
