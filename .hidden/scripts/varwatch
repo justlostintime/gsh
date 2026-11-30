@@ -28,6 +28,9 @@ Private Const TIOCGWINSZ As Long = &H5413
 ' gsh exports LINES and COLUMNS, the size when the program started, and ncurses takes them over the size of the
 ' terminal each time it reads the size again: after a resize it went back to the starting size
 Extern unsetenv(sName As String) As Integer In "libc:6"
+' ncurses sets its own SIGINT and SIGTERM handlers, which end the program with exit(1), and the interpreter calls
+' the handler that was there before Signal.Catch: they are set back to the default first, so kill ends like q
+Extern setsignal(iSignal As Integer, pHandler As Pointer) As Pointer In "libc:6" Exec "signal"
 
 Private Const NewSeconds As Float = 3.0                 ' how long a new variable stays green
 Private Const GoneSeconds As Float = 5.0                ' how long a freed variable stays, red
@@ -108,6 +111,8 @@ Public Sub Main()
   $hTimer.Start()
   Redraw()
 
+  setsignal(Signal.SIGINT, 0)                           ' SIG_DFL, see setsignal above
+  setsignal(Signal.SIGTERM, 0)
   Signal[Signal.SIGINT].Catch                           ' kill and a closed terminal end like q: the terminal is restored
   Signal[Signal.SIGTERM].Catch
   Signal[Signal.SIGHUP].Catch
