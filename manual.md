@@ -503,9 +503,9 @@ context of the shell with access to all classes, etc. If changes are
 made to the function after the plugin is loaded then the plugin is
 ignored and the new version is executed as a script. Gambas can not
 unload a plugin so the changes are not internal to the shell until the
-next start of gsh. So if you change a builtin command, you must
-clearsubs exit gsh and restart gsh to have them run correctly in the
-context of the shell.
+next start of gsh. So if you change a builtin command, run restart: it
+clears the cached subs and classes and starts gsh again in the same
+terminal, and the new version then runs in the context of the shell.
 
 You may use a lambda expression as the syntax of a single simple multi
 line function. This allows the definition of local variables, etc within
@@ -1404,7 +1404,8 @@ subs and classes cached in the image were compiled from the old version. Run
 the update command in either case. It clears the cached subs, classes and
 structs, asking whether to save each sub you changed, loads the new
 profile.gsh if there is one, and then gsh restarts itself in the same
-terminal. Exit any other gsh sessions first.
+terminal. Exit any other gsh sessions first. To do the same without a new
+version, after changing a sub or class on disk, run restart.
 
 ### .gshrc contains all user specific definitions
 
@@ -2719,6 +2720,24 @@ Function resetenv().\
 Command resetenv.\
 Returns 'true' if found, 'false' otherwise.\
 \$result contains the error text or "OK."
+
+#### restart Clears the cached subs and classes and starts gsh again in place
+
+Command restart \[\--NoSave \| \--AutoSave\].\
+Clears the subs, classes and structs cached in the image, then gsh starts
+itself again in the same terminal, with the same process id and command
+line, the way update does. A sub or class already loaded into gsh stays
+loaded until gsh ends, because Gambas can not unload it; after restart each
+one is compiled again from its file the next time it is used.\
+For each sub you created or changed in memory and not saved, clearsubs asks
+whether to save it to \~/vars/subs. \--NoSave removes them without saving,
+\--AutoSave saves them without asking.\
+The shell variables stay, they are kept in the shared memory segment, and the
+segment is saved to its image before gsh starts again, as when gsh exits. Other
+gsh sessions keep the subs and classes they have loaded until they are
+restarted too. restart only works from the command line; in a gsh script it
+prints an error and returns false, as starting gsh again would run the script
+again.
 
 #### savesubs Saves all or some of the subs in memory to the \~/vars/subs directory.
 savesubs suba suba .. or just savesubs which will save them all
