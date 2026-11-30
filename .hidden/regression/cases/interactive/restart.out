@@ -1,0 +1,13 @@
+restart: unknown option --bogus
+Use : restart [--NoSave | --AutoSave]
+gsh restarting
+gsh restarting
+same pid after the restart
+K=42
+S=
+S2=
+zqrs not saved
+zqrs2 saved
+image saved at the restart
+restart: only from the command line, not in a script
+after

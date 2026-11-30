@@ -64,7 +64,7 @@ Dim allSubs As Collection
 allSubs = lany("sub", "subs")
 For Each sEntry As String[] In allSubs
 
-  If allSubs.key == "update" Then Continue
+  If allSubs.key == "update" Or allSubs.key == "restart" Then Continue     ' the one running now
   'if allSubs.key == "clearsubs" then continue     ' just for debugging this
 
   If sEntry[eSubInMem] = "In-Mem" Then

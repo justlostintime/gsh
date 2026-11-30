@@ -1,0 +1,47 @@
+Sub restart(...) As Boolean
+''' Clear the cached subs, classes and structs and start gsh again in place
+''restart [--NoSave | --AutoSave]
+''     clears the subs, classes and structs held in memory, prompting to save changed user subs,
+''     then gsh restarts itself in the same terminal with the same pid and command line: the subs and
+''     classes already loaded into this gsh are gone and are compiled again from disk when next used
+'' Options, passed on to clearsubs:
+'' --NoSave          Do not save new or changed subs, just remove them
+'' --AutoSave        Save new or changed subs without asking
+''     The shell variables stay, they live in the shared memory segment, which is saved to its image
+''     before gsh starts again, as on exit.
+''     Other gsh sessions keep the subs they loaded until they restart too.
+''     Only from the command line: in a gsh script it would start the script again.
+
+dim cGsh as class = classes["gsh"]
+dim sSave as string
+
+for each sOption as string in param
+  select case lower(sOption)
+    case "--nosave", "--autosave"
+      sSave = sOption
+    default
+      error "restart: unknown option";; sOption
+      error "Use : restart [--NoSave | --AutoSave]"
+      return false
+  end select
+next
+
+if object.getproperty(cGsh, "CommandMode") then
+  error "restart: only from the command line, not in a script"
+  return false
+endif
+
+clearclass()
+if sSave then
+  clearsubs(sSave)
+else
+  clearsubs()
+endif
+
+print "gsh restarting"
+object.call(cGsh, "RestartNow")
+return true
+
+end
+class sharedmem
+class mem
