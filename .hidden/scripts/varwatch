@@ -409,7 +409,7 @@ Private Sub Preview(vValue As Variant) As String
     Case gb.Null
       Return "Null"
     Case gb.String
-      sText = Replace(Replace(Replace(vValue, "\n", "\\n"), "\t", " "), "\r", "")
+      sText = Replace(Replace(vValue, "\t", " "), "\r", "")      ' Quote writes a newline as \n
       Return Quote(Left(sText, 200))
     Case gb.Object
       If vValue Is Collection Then Return "{" & CStr(vValue.Count) & " keys}"
