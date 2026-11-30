@@ -1,0 +1,577 @@
+#!/usr/bin/env -S gsh -u --
+' varwatch_gui: a window showing the variables of a shared memory segment as they are made, changed and freed
+'
+' Usage:  varwatch_gui [segment]    without a name the segment of gsh, User.Name & "gsh", as gsh uses
+'
+' The table sorts by the column whose title is clicked, the filter shows the names containing its text, a double
+' click or Enter on a row shows the whole value, Escape closes it. New variables are green for a few seconds, freed ones red until
+' they go, changed values yellow. Values are read again, 4 times a second for the rows in view and every 2
+' seconds for all: NotifyChange is not used, a process waiting on a variable stops other processes changing its
+' type. It only reads: the segment must exist already. Not shown: gsh's sub., class. and struct. entries and
+' names starting with #, the library's own variables among them. The text version is varwatch.
+
+Class SharedMem
+Class SharedMemSymbol
+Class SharedMemWaitQueue
+Class Mem
+Use "gb.gui", "westwood.sharedmem:3", "gb.signal"
+
+Private Const NewSeconds As Float = 3.0                 ' how long a new variable stays green
+Private Const GoneSeconds As Float = 5.0                ' how long a freed variable stays, red
+Private Const ChangedSeconds As Float = 2.0             ' how long a changed value stays yellow
+Private Const LogLines As Integer = 500                 ' events kept in the log
+Private Const NewColour As Integer = &HC8F0C8           ' row backgrounds, the text on them is black
+Private Const GoneColour As Integer = &HF4C4C4
+Private Const ChangedColour As Integer = &HF8EEA0
+
+Private $sSegment As String
+Private $cPreview As New Collection(gb.IgnoreCase)       ' name -> its value as one line
+Private $cType As New Collection(gb.IgnoreCase)          ' name -> its type
+Private $cNew As New Collection(gb.IgnoreCase)           ' name -> Timer when it was made
+Private $cGone As New Collection(gb.IgnoreCase)          ' name -> Timer when it was freed
+Private $cChanged As New Collection(gb.IgnoreCase)       ' name -> Timer when its value was seen to change
+Private $aNames As New String[]                          ' the rows of the table: filtered and sorted
+Private $aLog As New String[]                            ' the events, newest last
+Private $aLogColour As New Integer[]                     ' their backgrounds, -1 none
+Private $iMade As Integer
+Private $iFreed As Integer
+Private $iChanges As Integer
+Private $iTicks As Integer
+Private $bEnded As Boolean
+
+Private $hWin As Form
+Private $hStatus As Label
+Private $hMemory As Label
+Private $hFilter As TextBox
+Private $hGrid As GridView
+Private $hLog As GridView
+Private $hTimer As Timer
+
+Public Sub Main()
+
+  $sSegment = User.Name & "gsh"
+  If Args.Count > 1 Then $sSegment = Args[1]
+  If $sSegment Begins "/" Then $sSegment = Mid($sSegment, 2)
+  If Not Exist("/dev/shm/" & $sSegment) Then Fail("no shared memory segment " & $sSegment & ", start the program that makes it first")
+
+  SharedMem.BeginNamed($sSegment)
+  If SharedMem.CreatedSegment Then                       ' it ended just now: do not keep an empty one alive
+    SharedMem.End()
+    Fail("the segment " & $sSegment & " ended")
+  Endif
+
+  For Each sName As String In SharedMem.Variables("*")  ' what is there now
+    If Not Hidden(sName) Then Remember(sName)
+  Next
+  SharedMem.NotifyNew(Me)                               ' newvar_created(Value, Name)
+  SharedMem.NotifyDeleted(Me)                           ' var_deleted(Name)
+
+  MakeWindow()
+  AddLog("watching " & CStr($cPreview.Count) & " variables of " & $sSegment, -1)
+  Refill()
+
+  $hTimer = New Timer As "Ticker"
+  $hTimer.Delay = 250
+  $hTimer.Start()
+
+  Signal[Signal.SIGINT].Catch                           ' Ctrl-C in the terminal, kill: closed like the window
+  Signal[Signal.SIGTERM].Catch
+  Signal[Signal.SIGHUP].Catch
+  ' Main returns, the window keeps the program running until it is closed
+
+End
+
+'' The window: status, filter and buttons, the table over the event log
+Private Sub MakeWindow()
+
+  Dim hBar As HBox
+  Dim hSplit As VSplit
+  Dim hLabel As Label
+  Dim hButton As Button
+
+  $hWin = New Form As "Win"
+  $hWin.Text = "varwatch_gui  " & $sSegment
+  $hWin.Arrangement = Arrange.Vertical
+  $hWin.Padding = 6
+  $hWin.Spacing = 4
+  $hWin.Resize(900, 620)
+
+  hBar = New HBox($hWin)
+  hBar.Height = 30
+  hBar.Spacing = 6
+  $hStatus = New Label(hBar)
+  $hStatus.Expand = True
+  $hStatus.Font = Font["Bold"]
+  hLabel = New Label(hBar)
+  hLabel.Text = "Filter"
+  hLabel.AutoResize = True
+  $hFilter = New TextBox(hBar) As "Filter"
+  $hFilter.Width = 200
+  $hFilter.ToolTip = "Show only the names that contain this text"
+  hButton = New Button(hBar) As "ClearLog"
+  hButton.Text = "Clear log"
+  hButton.AutoResize = True
+
+  $hMemory = New Label($hWin)
+  $hMemory.Height = 22
+
+  hSplit = New VSplit($hWin)
+  hSplit.Expand = True
+
+  $hGrid = New GridView(hSplit) As "Grid"
+  $hGrid.Header = GridView.Horizontal
+  $hGrid.Mode = Select.Single
+  $hGrid.Sorted = True
+  $hGrid.Grid = True
+  $hGrid.Columns.Count = 3
+  $hGrid.Columns[0].Text = "Name"
+  $hGrid.Columns[0].Width = 220
+  $hGrid.Columns[1].Text = "Type"
+  $hGrid.Columns[1].Width = 110
+  $hGrid.Columns[2].Text = "Value"
+  $hGrid.Columns[2].Expand = True
+  $hGrid.Columns.Sort = 0
+  $hGrid.Columns.Ascending = True
+
+  $hLog = New GridView(hSplit) As "Log"
+  $hLog.Header = GridView.Horizontal
+  $hLog.Columns.Count = 1
+  $hLog.Columns[0].Text = "Events"
+  $hLog.Columns[0].Expand = True
+
+  hSplit.Layout = [3, 1]
+  $hWin.Show()
+  $hFilter.SetFocus()
+
+End
+
+Public Sub Win_Close()
+
+  Finish()
+  Quit 0                                                ' the caught signals and the notifications keep the event loop running
+
+End
+
+'' kill, Ctrl-C or the terminal closed: close the window, which ends the program
+Public Sub Application_Signal(iSignal As Integer)
+
+  If $hWin Then $hWin.Close()
+
+End
+
+'' Stop watching and leave the segment, once
+Private Sub Finish()
+
+  If $bEnded Then Return
+  $bEnded = True
+  If $hTimer Then $hTimer.Stop()
+  Try SharedMem.NotifyNewCancel(Me)
+  Try SharedMem.NotifyDelCanceled(Me)
+  Try SharedMem.End()                                   ' no image is saved
+
+End
+
+'' A variable was made, in any process
+Public Sub newvar_created(Value As Variant, Name As String)
+
+  If Hidden(Name) Or $bEnded Then Return
+  Inc $iMade
+  $cGone.Remove(Name)
+  Remember(Name, Value)
+  $cNew[Name] = Timer
+  AddLog("+ " & Name & " (" & $cType[Name] & ") = " & $cPreview[Name], NewColour)
+  Refill()
+
+End
+
+'' A variable was freed, in any process
+Public Sub var_deleted(Name As String)
+
+  If Hidden(Name) Or $bEnded Then Return
+  Inc $iFreed
+  $cNew.Remove(Name)
+  $cChanged.Remove(Name)
+  If Not $cPreview.Exist(Name) Then Remember(Name, Null, "?")
+  $cGone[Name] = Timer
+  AddLog("- " & Name & "  (was " & $cPreview[Name] & ")", GoneColour)
+  Refill()
+
+End
+
+'' Age the colours, read the values again, check the notifications
+Public Sub Ticker_Timer()
+
+  Dim aOld As New String[]
+  Dim aRead As String[]
+  Dim bRows, bCells As Boolean
+  Dim iFirst, iLast As Integer
+
+  If $bEnded Then Return
+  For Each fWhen As Float In $cGone
+    If Timer - fWhen > GoneSeconds Then aOld.Add($cGone.Key)
+  Next
+  For Each sName As String In aOld
+    $cGone.Remove(sName)
+    $cPreview.Remove(sName)
+    $cType.Remove(sName)
+    bRows = True
+  Next
+  aOld.Clear()
+  For Each fWhen In $cNew
+    If Timer - fWhen > NewSeconds Then aOld.Add($cNew.Key)
+  Next
+  For Each sName In aOld
+    $cNew.Remove(sName)
+    bCells = True
+  Next
+  aOld.Clear()
+  For Each fWhen In $cChanged
+    If Timer - fWhen > ChangedSeconds Then aOld.Add($cChanged.Key)
+  Next
+  For Each sName In aOld
+    $cChanged.Remove(sName)
+    bCells = True
+  Next
+
+  SharedMem.CheckNotify()                               ' events that came in while the loop was busy
+
+  If $iTicks Mod 8 = 0 Then                             ' every 2 seconds all of them, else the rows in view
+    aRead = New String[]
+    For Each sPreview As String In $cPreview
+      aRead.Add($cPreview.Key)
+    Next
+  Else
+    aRead = New String[]
+    If $aNames.Count Then
+      iFirst = Max(0, $hGrid.RowAt(0))
+      iLast = $hGrid.RowAt($hGrid.ClientHeight - 1)
+      If iLast < 0 Then iLast = $aNames.Max
+      For iRow As Integer = iFirst To Min(iLast, $aNames.Max)
+        aRead.Add($aNames[iRow])
+      Next
+    Endif
+  Endif
+  For Each sName In aRead
+    If ReadAgain(sName) Then bCells = True
+  Next
+  Inc $iTicks
+
+  If bCells And $hGrid.Columns.Sort > 0 Then bRows = True   ' sorted by type or value: the order may change
+  If bRows Then
+    Refill()
+  Else If bCells Then
+    $hGrid.Refresh()
+    ShowStatus()
+  Else If $iTicks Mod 4 = 0 Then
+    ShowStatus()                                        ' each second: the memory in use changes without events
+  Endif
+
+End
+
+'' The rows again: filter, sort, count
+Private Sub Refill()
+
+  Dim aKeys As New String[]
+  Dim sFilter As String = LCase(Trim($hFilter.Text))
+  Dim sKey, sSelected As String
+  Dim iColumn As Integer = $hGrid.Columns.Sort
+
+  If $hGrid.Row >= 0 And If $hGrid.Row < $aNames.Count Then sSelected = $aNames[$hGrid.Row]
+  For Each sPreview As String In $cPreview
+    sKey = $cPreview.Key
+    If sFilter And If InStr(LCase(sKey), sFilter) = 0 Then Continue
+    Select Case iColumn                                 ' the sort text, then the name: same texts keep name order
+      Case 1
+        aKeys.Add(LCase($cType[sKey]) & "\x01" & LCase(sKey) & "\x01" & sKey)
+      Case 2
+        aKeys.Add(LCase(sPreview) & "\x01" & LCase(sKey) & "\x01" & sKey)
+      Case Else
+        aKeys.Add(LCase(sKey) & "\x01" & sKey)
+    End Select
+  Next
+  aKeys.Sort()
+  If Not $hGrid.Columns.Ascending Then aKeys.Reverse()
+  $aNames.Clear()
+  For Each sKey In aKeys
+    $aNames.Add(Mid(sKey, RInStr(sKey, "\x01") + 1))
+  Next
+
+  $hGrid.Rows.Count = $aNames.Count
+  If sSelected Then                                     ' the selection stays on the same variable
+    Dim iRow As Integer = $aNames.Find(sSelected, gb.IgnoreCase)
+    If iRow >= 0 Then
+      $hGrid.Row = iRow
+    Else
+      $hGrid.UnSelectAll()
+    Endif
+  Endif
+  $hGrid.Refresh()
+  ShowStatus()
+
+End
+
+Private Sub ShowStatus()
+
+  $hStatus.Text = "variables " & CStr($cPreview.Count - $cGone.Count) & "     made " & CStr($iMade) & "     freed " & CStr($iFreed) & "     changed " & CStr($iChanges) & If($hFilter.Text, "     shown " & CStr($aNames.Count), "")
+  $hMemory.Text = "memory free " & MemoryText()
+
+End
+
+'' A cell of the table, asked for when it is drawn
+Public Sub Grid_Data(Row As Integer, Column As Integer)
+
+  Dim sName As String
+  Dim iColour As Integer = -1
+
+  If Row > $aNames.Max Then Return
+  sName = $aNames[Row]
+  Select Case Column
+    Case 0
+      Last.Data.Text = sName
+    Case 1
+      Last.Data.Text = $cType[sName]
+    Case 2
+      Last.Data.Text = $cPreview[sName]
+  End Select
+  If $cGone.Exist(sName) Then
+    iColour = GoneColour
+  Else If $cNew.Exist(sName) Then
+    iColour = NewColour
+  Else If $cChanged.Exist(sName) Then
+    iColour = ChangedColour
+  Endif
+  If iColour >= 0 Then
+    Last.Data.Background = iColour
+    Last.Data.Foreground = Color.Black
+  Endif
+
+End
+
+'' A click on a column title
+Public Sub Grid_Sort()
+
+  Refill()
+
+End
+
+'' Double click or Enter: the whole value in a window of its own
+Public Sub Grid_Activate()
+
+  Dim sName As String
+  Dim vValue As Variant
+  Dim hForm As Form
+  Dim hText As TextArea
+
+  If $hGrid.Row < 0 Or If $hGrid.Row > $aNames.Max Then Return
+  sName = $aNames[$hGrid.Row]
+  If $cGone.Exist(sName) Or If Not SharedMem.Exist(sName) Then
+    Message.Info(sName & " has been freed")
+    Return
+  Endif
+  Try vValue = SharedMem[sName]
+  hForm = New Form
+  hForm.Text = sName & "  (" & TypeName(vValue) & ")"
+  hForm.Arrangement = Arrange.Fill
+  hForm.Padding = 4
+  hForm.Resize(640, 420)
+  hText = New TextArea(hForm) As "ValueText"
+  hText.ReadOnly = True
+  hText.Wrap = True
+  hText.Font = Font["Monospace"]
+  hText.Text = Detail(vValue)
+  hForm.Show()
+
+End
+
+'' Escape closes a value window
+Public Sub ValueText_KeyPress()
+
+  If Key.Code = Key.Escape Then Last.Window.Close()
+
+End
+
+'' A row of the event log
+Public Sub Log_Data(Row As Integer, Column As Integer)
+
+  If Row > $aLog.Max Then Return
+  Last.Data.Text = $aLog[Row]
+  If $aLogColour[Row] >= 0 Then
+    Last.Data.Background = $aLogColour[Row]
+    Last.Data.Foreground = Color.Black
+  Endif
+
+End
+
+Public Sub Filter_Change()
+
+  Refill()
+
+End
+
+Public Sub ClearLog_Click()
+
+  $aLog.Clear()
+  $aLogColour.Clear()
+  $hLog.Rows.Count = 0
+
+End
+
+'' The message in the terminal, and end
+Private Sub Fail(sMessage As String)
+
+  Error "varwatch_gui: "; sMessage
+  Quit 1
+
+End
+
+'' Read the value of sName again, True when it changed: yellow, and a line in the log
+Private Sub ReadAgain(sName As String) As Boolean
+
+  Dim vValue As Variant
+  Dim sPreview, sType As String
+
+  If $cGone.Exist(sName) Or If Not $cPreview.Exist(sName) Then Return False
+  If Not SharedMem.Exist(sName) Then Return False         ' freed: the delete event comes
+  Try vValue = SharedMem[sName]
+  If Error Then Return False
+  sPreview = Preview(vValue)
+  sType = TypeName(vValue)
+  If sPreview = $cPreview[sName] And If sType = $cType[sName] Then Return False
+  $cPreview[sName] = sPreview
+  $cType[sName] = sType
+  If Not $cNew.Exist(sName) Then $cChanged[sName] = Timer
+  Inc $iChanges
+  AddLog("~ " & sName & " (" & sType & ") = " & sPreview, ChangedColour)
+  Return True
+
+End
+
+'' Not shown: gsh's stored subs, classes and structures, and every name starting with #, the library's own
+'' variables among them. Names are not case sensitive
+Private Sub Hidden(sName As String) As Boolean
+
+  Dim sLower As String = LCase(sName)
+
+  Return sLower Begins "#" Or sLower Begins "sub." Or sLower Begins "class." Or sLower Begins "struct." Or sLower = "notifylist"
+
+End
+
+'' Keep the type and the value as one line of sName, read from the shared memory when vValue is not given
+Private Sub Remember(sName As String, Optional vValue As Variant, sType As String = "")
+
+  If IsMissing(vValue) Then Try vValue = SharedMem[sName]
+  If sType = "" Then sType = TypeName(vValue)
+  $cType[sName] = sType
+  $cPreview[sName] = Preview(vValue)
+
+End
+
+Private Sub TypeName(vValue As Variant) As String
+
+  If TypeOf(vValue) = gb.Object Then
+    If vValue = Null Then Return "Null"
+    Return Object.Type(vValue)
+  Endif
+  Return SharedMem.DataTypes[TypeOf(vValue)]
+
+End
+
+'' "free of total used" for the variable memory, from SharedMem.FreeMem, SizeMem and UsedMem
+Private Sub MemoryText() As String
+
+  Return Size(SharedMem.FreeMem) & " of " & Size(SharedMem.SizeMem) & "     used " & Size(SharedMem.UsedMem)
+
+End
+
+Private Sub Size(iBytes As Long) As String
+
+  If iBytes < 10240 Then Return CStr(iBytes) & " B"
+  If iBytes < 1048576 Then Return Format(iBytes / 1024, "0.0") & " KB"
+  Return Format(iBytes / 1048576, "0.0") & " MB"
+
+End
+
+'' A value as one line, for the table and the log
+Private Sub Preview(vValue As Variant) As String
+
+  Dim sText As String
+  Dim iShown As Integer
+
+  Select Case TypeOf(vValue)
+    Case gb.Null
+      Return "Null"
+    Case gb.String
+      sText = Replace(Replace(vValue, "\t", " "), "\r", "")      ' Quote writes a newline as \n
+      Return Quote(Left(sText, 300))
+    Case gb.Object
+      If vValue Is Collection Then Return "{" & CStr(vValue.Count) & " keys}"
+      If vValue Is Array Then
+        sText = "[" & CStr(vValue.Count) & "] "
+        For Each vItem As Variant In vValue
+          If iShown > 0 Then sText &= ", "
+          sText &= IIf(TypeOf(vItem) = gb.String, Quote(Left(vItem, 40)), CStr(vItem))
+          Inc iShown
+          If iShown >= 12 Or Len(sText) > 300 Then
+            sText &= ", ..."
+            Break
+          Endif
+        Next
+        Return sText
+      Endif
+      Return "(" & Object.Type(vValue) & ")"
+    Case gb.Date
+      Return Format(vValue, "yyyy-mm-dd hh:nn:ss")
+    Case Else
+      Return CStr(vValue)
+  End Select
+
+End
+
+'' The whole value, for the value window: an array one item a line, a collection one key a line
+Private Sub Detail(vValue As Variant) As String
+
+  Dim aLines As New String[]
+  Dim iIndex As Integer
+
+  Select Case TypeOf(vValue)
+    Case gb.Null
+      Return "Null"
+    Case gb.String
+      Return vValue
+    Case gb.Object
+      If vValue Is Collection Then
+        For Each vItem As Variant In vValue
+          aLines.Add(vValue.Key & " = " & Preview(vItem))
+        Next
+        Return aLines.Join("\n")
+      Endif
+      If vValue Is Array Then
+        For Each vItem In vValue
+          aLines.Add("[" & CStr(iIndex) & "] " & If(TypeOf(vItem) = gb.String, vItem, Preview(vItem)))
+          Inc iIndex
+        Next
+        Return aLines.Join("\n")
+      Endif
+      Return "(" & Object.Type(vValue) & ")"
+    Case Else
+      Return Preview(vValue)
+  End Select
+
+End
+
+'' A line in the event log, the newest at the bottom and in view
+Private Sub AddLog(sText As String, iColour As Integer)
+
+  $aLog.Add(Format(Now, "hh:nn:ss") & "  " & sText)
+  $aLogColour.Add(iColour)
+  While $aLog.Count > LogLines
+    $aLog.Remove(0)
+    $aLogColour.Remove(0)
+  Wend
+  If $hLog Then
+    $hLog.Rows.Count = $aLog.Count
+    $hLog.Refresh()
+    $hLog.ScrollY = $hLog.ScrollH
+  Endif
+
+End
