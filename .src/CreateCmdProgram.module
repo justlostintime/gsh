@@ -690,7 +690,7 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
                                 CmdExec[CurrentCmd] &= "tostringarray(CmdBuild," & ChildGsh & "," & ChildShmOption() & "\"-r\"," & Quote(sRunName) & ",\"--\""   ' -- : the sub's -x arguments are not gsh options
                                 ' in a sh style line a sub is run as a command, !name a b, never as a function call !name(...)
                                 ' test the text as written: a path (cd /tmp) or $1 also gives a next word that starts with (
-                                If i < CmdList[CurrentCmd].Max And If RegExp.Match(source, "(^|[\\s|!])" & sym & "\\(", RegExp.Caseless) Then
+                                If i < CmdList[CurrentCmd].Max And If RegExp.Match(source, "^(.*[\\s|!])?" & sym & "\\(", RegExp.Caseless + RegExp.DotAll) Then
                                     Dim sSynopsis As String = SubSynopsis(sym)
                                     Error.Raise("A sub in a sh style line is run as a command, write " & sym & " followed by its arguments, not " & sym & CmdList[CurrentCmd][i + 1] & " in: " & UserLine() & If(sSynopsis <> "", "\n  " & sym & " : " & sSynopsis, ""))
                                 Endif

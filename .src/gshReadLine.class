@@ -351,8 +351,9 @@ Public Sub HighlightRedisplay()
 
     sLine = $rl_var!rl_line_buffer
     If Not sLine Then Return
-    If RegExp.Match(sLine, "[\\x00-\\x1f\\x7f]") Then Return      ' readline shows control characters as ^X
-    If RegExp.Match(sLine, "[\\x{1100}-\\x{10FFFF}]", RegExp.UTF8) Then Return   ' may be two columns wide, the columns are not known
+    ' RegExp.Match matches only at the start of the string in Gambas master since 2026-11-17 (before: anywhere); .* searches in both
+    If RegExp.Match(sLine, ".*[\\x00-\\x1f\\x7f]", RegExp.DotAll) Then Return      ' readline shows control characters as ^X
+    If RegExp.Match(sLine, ".*[\\x{1100}-\\x{10FFFF}]", RegExp.UTF8 + RegExp.DotAll) Then Return   ' may be two columns wide, the columns are not known
     sColour = gsh.HighlightInput(sLine)
     If Not sColour Then Return
 
