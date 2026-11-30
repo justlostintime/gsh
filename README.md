@@ -29,7 +29,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 5: no blank line after a block ending; after upgrading from an older version, `update` turns highlighting as you type on
 - 1.8.5 package revision 6: resizing the window while highlighting as you type no longer draws a second prompt on the same line
 - 1.8.5 package revision 7: `varwatch` redraws the whole screen at the new size when the terminal is resized; the manual documents it
-- 1.8.5 package revision 8: programs started from gsh, such as varwatch and htop, follow a resize of the terminal: LINES and COLUMNS are no longer exported; `help` lets you pick a match with the arrow keys; `list`, `lsubs` and `lclass` print indented code; highlighting uses the terminal's colours
+- 1.8.5 package revision 8: programs started from gsh, such as varwatch and htop, follow a resize of the terminal: LINES and COLUMNS are no longer exported; `help` lets you pick a match with the arrow keys; `list`, `lsubs` and `lclass` print indented code; highlighting uses the terminal's colours; `varwatch_gui` shows the shared variables in a window; killing a script started by `gsh -u` ends the script too
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 

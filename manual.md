@@ -638,7 +638,9 @@ block.
        This is the #! line written into compiled scripts,
        #!/usr/bin/env -S gsh -u --, it must be the first option.
        Only gb.scripter is loaded, the script is compiled once (cached)
-       and run, gsh exits with the exit code of the script.
+       and run, gsh exits with the exit code of the script. SIGTERM,
+       SIGHUP, SIGINT and SIGQUIT sent to gsh -u are passed on to the
+       script; a script ended by a signal gives 128 + its number.
   -s --shmname The name of the in memory database to use.
        Defaults to username. Two in-memory files are created, data segment and
        Index/Collection segment
@@ -2845,6 +2847,39 @@ names starting with `#`, the library's own variables among them.
 
 varwatch needs the gb.ncurses component: on Ubuntu and Debian install
 `gambas3-gb-ncurses`.
+
+### varwatch_gui: Watch the Shared Variables in a Window
+
+varwatch_gui shows the same as varwatch in a window, for the desktop. It is
+installed next to it and takes the same segment name:
+
+```
+/usr/share/gsh/scripts/varwatch_gui          # gsh's segment, <username>gsh
+/usr/share/gsh/scripts/varwatch_gui zqtest   # a gsh started with gsh -s zqtest
+```
+
+The window shows:
+
+- a status line: the number of variables, how many were made, freed and
+  changed since it started, and the free, total and used variable memory
+- a table of the variables with their name, type and value. Click a column
+  title to sort by it, click again to reverse. New variables are green for
+  3 seconds, changed values yellow for 2 seconds, freed variables red for
+  5 seconds before they go
+- a filter box: only the names that contain its text are shown
+- the event log below the table, `+` made, `~` changed, `-` freed, each with
+  the time, the newest at the bottom; the Clear log button empties it. The
+  line between the table and the log can be dragged
+
+Double click a row, or press Enter on it, to see the whole value in a
+window of its own: an array one item a line, a collection one key a line.
+Escape closes that window. Values are read again as varwatch does them, and
+the same variables are not shown.
+
+Close the window to end it; Ctrl-C in the terminal it was started from, or
+kill, end it too. varwatch_gui needs the gb.gui component and a Qt or GTK
+one: on Ubuntu and Debian install `gambas3-gb-gui` and `gambas3-gb-qt5`
+(or `gambas3-gb-gtk3`). The gsh package does not install them.
 
 ### Job control
 
