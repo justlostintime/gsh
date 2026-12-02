@@ -133,6 +133,9 @@ Public Sub _Call()
             .profile = True
         Endif
 
+        .["#systemvars"] = gsh.SystemVariables()          ' for programs that show or change the variables: varwatch_gui
+                                                         ' does not let them be freed
+
         If Not gsh.bSingleuse Then
             .Sync(".", gsh.DefaultImageName)
         Endif
