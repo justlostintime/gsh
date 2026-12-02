@@ -429,6 +429,8 @@ Private Sub Preview(vValue As Variant) As String
   Select Case TypeOf(vValue)
     Case gb.Null
       Return "Null"
+    Case gb.Boolean
+      Return If(vValue, "True", "False")
     Case gb.String
       sText = Replace(Replace(vValue, "\t", " "), "\r", "")      ' Quote writes a newline as \n
       Return Quote(Left(sText, 200))
@@ -438,7 +440,11 @@ Private Sub Preview(vValue As Variant) As String
         sText = "[" & CStr(vValue.Count) & "] "
         For Each vItem As Variant In vValue
           If iShown > 0 Then sText &= ", "
-          sText &= IIf(TypeOf(vItem) = gb.String, Quote(Left(vItem, 30)), CStr(vItem))
+          If TypeOf(vItem) = gb.String Then                ' not IIf: it works out both, Left() of a number fails
+            sText &= Quote(Left(vItem, 30))
+          Else
+            sText &= Preview(vItem)
+          Endif
           Inc iShown
           If iShown >= 8 Or Len(sText) > 200 Then
             sText &= ", ..."

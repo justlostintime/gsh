@@ -4,7 +4,11 @@
 ' Usage:  varwatch_gui [segment]    without a name the segment of gsh, User.Name & "gsh", as gsh uses
 '
 ' The table sorts by the column whose title is clicked, the filter shows the names containing its text, a double
-' click or Enter on a row shows the whole value, Escape closes it. New variables are green for a few seconds, freed ones red until
+' click or Enter on a row shows the whole value, Escape closes it. The Add button makes a variable, Edit and
+' Remove in the right click menu of a row change and free it; Delete frees the selected one, F2 edits it, F1
+' and Help in the menu show the help page. A
+' value is typed as a String, Integer, Long, Float, Boolean, Date or as a Gambas expression, which also makes
+' arrays and collections: [1, 2], ["key": "value"], [:] an empty collection. New variables are green for a few seconds, freed ones red until
 ' they go, changed values yellow. Values are read again, 4 times a second for the rows in view and every 2
 ' seconds for all: NotifyChange is not used, a process waiting on a variable stops other processes changing its
 ' type. When the segment does not exist yet it is made the way gsh makes it, with gsh's default sizes and its
@@ -16,7 +20,7 @@ Class SharedMem
 Class SharedMemSymbol
 Class SharedMemWaitQueue
 Class Mem
-Use "gb.gui", "westwood.sharedmem:3", "gb.signal"
+Use "gb.gui", "westwood.sharedmem:3", "gb.signal", "gb.eval"
 
 Private Const NewSeconds As Float = 3.0                 ' how long a new variable stays green
 Private Const GoneSeconds As Float = 5.0                ' how long a freed variable stays, red
@@ -27,6 +31,8 @@ Private Const GoneColour As Integer = &HF4C4C4
 Private Const ChangedColour As Integer = &HF8EEA0
 Private Const GshMemSize As Integer = 20512000          ' gsh's defaults for a segment it makes, gsh -M and -D
 Private Const GshDictSize As Integer = 2512000
+Private Const DateFormat As String = "yyyy-mm-dd hh:nn:ss"
+Private Const ExpressionType As String = "Gambas expression"
 
 Private $sSegment As String
 Private $sImage As String                                ' the image the segment was made from, "" none
@@ -51,9 +57,21 @@ Private $hFilter As TextBox
 Private $hGrid As GridView
 Private $hLog As GridView
 Private $hTimer As Timer
+Private $hGridMenu As Menu
+
+Private $hEdForm As Form                                 ' the add and edit window, one at a time
+Private $hEdName As TextBox
+Private $hEdType As ComboBox
+Private $hEdHint As Label
+Private $hEdValue As TextArea
+Private $hEdError As Label
+Private $bEdNew As Boolean
+Private $cEdShape As Collection                          ' path -> type of each part of the value edited, kept on save
 
 Public Sub Main()
 
+  Env["SHAREDMEM_PRIVATE"] = ""                         ' names as they are stored: started from gsh, "path" would mean
+  Env["SHAREDMEM_PRIVATE_TAG"] = ""                     ' path@<gsh pid>. Read when the SharedMem class loads, below
   $sSegment = User.Name & "gsh"
   If Args.Count > 1 Then $sSegment = Args[1]
   If $sSegment Begins "/" Then $sSegment = Mid($sSegment, 2)
@@ -105,6 +123,7 @@ Private Sub MakeWindow()
   Dim hSplit As VSplit
   Dim hLabel As Label
   Dim hButton As Button
+  Dim hItem As Menu
 
   $hWin = New Form As "Win"
   $hWin.Text = "varwatch_gui  " & $sSegment
@@ -125,6 +144,9 @@ Private Sub MakeWindow()
   $hFilter = New TextBox(hBar) As "Filter"
   $hFilter.Width = 200
   $hFilter.ToolTip = "Show only the names that contain this text"
+  hButton = New Button(hBar) As "AddVar"
+  hButton.Text = "Add"
+  hButton.AutoResize = True
   hButton = New Button(hBar) As "ClearLog"
   hButton.Text = "Clear log"
   hButton.AutoResize = True
@@ -155,6 +177,17 @@ Private Sub MakeWindow()
   $hLog.Columns.Count = 1
   $hLog.Columns[0].Text = "Events"
   $hLog.Columns[0].Expand = True
+
+  $hGridMenu = New Menu($hWin, True) As "GridMenu"     ' the table's right click menu
+  hItem = New Menu($hGridMenu) As "ViewVar"
+  hItem.Text = "View"
+  hItem = New Menu($hGridMenu) As "EditVar"
+  hItem.Text = "Edit"
+  hItem = New Menu($hGridMenu) As "RemoveVar"
+  hItem.Text = "Remove"
+  hItem = New Menu($hGridMenu)                          ' a separator
+  hItem = New Menu($hGridMenu) As "HelpItem"
+  hItem.Text = "Help"
 
   hSplit.Layout = [3, 1]
   $hWin.Show()
@@ -192,6 +225,7 @@ End
 Public Sub newvar_created(Value As Variant, Name As String)
 
   If Hidden(Name) Or $bEnded Then Return
+  If $cPreview.Exist(Name) And If Not $cGone.Exist(Name) Then Return   ' known already: made here, the event came after
   Inc $iMade
   $cGone.Remove(Name)
   Remember(Name, Value)
@@ -205,6 +239,7 @@ End
 Public Sub var_deleted(Name As String)
 
   If Hidden(Name) Or $bEnded Then Return
+  If $cGone.Exist(Name) Then Return                     ' freed here, the event came after
   Inc $iFreed
   $cNew.Remove(Name)
   $cChanged.Remove(Name)
@@ -407,6 +442,667 @@ Public Sub ValueText_KeyPress()
 
 End
 
+'' Right click on the table, or the menu key: the GridView has already moved to the row clicked. Menu is not a
+'' mouse event, Mouse.Y would raise "No mouse event data"
+Public Sub Grid_Menu()
+
+  For Each hItem As Menu In $hGridMenu.Children
+    If hItem.Text = "View" Or If hItem.Text = "Edit" Then hItem.Enabled = Selected() <> ""
+    If hItem.Text = "Remove" Then hItem.Enabled = Selected() <> "" And Not IsSystem(Selected())
+  Next
+  $hGridMenu.Popup()
+
+End
+
+'' Delete frees the selected variable, F2 edits it
+Public Sub Grid_KeyPress()
+
+  Select Case Key.Code
+    Case Key.Delete
+      RemoveVar_Click()
+      Stop Event
+    Case Key.F2
+      EditVar_Click()
+      Stop Event
+    Case Key.F1
+      HelpItem_Click()
+      Stop Event
+  End Select
+
+End
+
+Private $hHelp As Form
+
+'' The help page, in a window of its own; F1 in the table opens it too
+Public Sub HelpItem_Click()
+
+  Dim hScroll As ScrollView
+  Dim hText As TextLabel
+
+  If $hHelp Then
+    $hHelp.Raise()
+    Return
+  Endif
+  $hHelp = New Form As "HelpForm"
+  $hHelp.Text = "varwatch_gui help"
+  $hHelp.Arrangement = Arrange.Fill
+  $hHelp.Resize(680, 640)
+  hScroll = New ScrollView($hHelp)
+  hScroll.Arrangement = Arrange.Vertical
+  hScroll.Padding = 10
+  hScroll.ScrollBar = Scroll.Vertical
+  hText = New TextLabel(hScroll)                         ' simple tags only: GTK shows a subset of HTML
+  hText.Wrap = True
+  hText.AutoResize = True
+  hText.Text = HelpText()
+  $hHelp.Show()
+
+End
+
+Public Sub HelpForm_KeyPress()
+
+  If Key.Code = Key.Escape Then $hHelp.Close()
+
+End
+
+Public Sub HelpForm_Close()
+
+  $hHelp = Null
+
+End
+
+Private Sub HelpText() As String
+
+  Return "<h2>varwatch_gui</h2>"
+    "<p>Shows the variables of the shared memory segment <b>" & Html($sSegment) & "</b> as programs make, change and free them. "
+    "gsh keeps its <tt>$variables</tt> there; every gsh, script and sub of the same segment sees them.</p>"
+    "<h3>The window</h3>"
+    "<p>• The top line counts the variables, and how many were made, freed and changed since the window opened. "
+    "The line below shows the free, total and used variable memory.</p>"
+    "<p>• The table has the name, type and value of each variable. Click a column title to sort by it, again to reverse. "
+    "<b>Green</b> rows are new, <b>yellow</b> ones just changed, <b>red</b> ones were freed and go after a few seconds.</p>"
+    "<p>• Filter shows only the names that contain its text.</p>"
+    "<p>• The event log below the table lists <tt>+</tt> made, <tt>~</tt> changed and <tt>-</tt> freed, newest at the bottom; "
+    "Clear log empties it. Drag the line between table and log to resize them.</p>"
+    "<h3>Working with variables</h3>"
+    "<p>• <b>View</b>: double click a row or press Enter to see the whole value. Escape closes the window.</p>"
+    "<p>• <b>Add</b>: makes a variable. If the name exists already you are asked before its value is replaced.</p>"
+    "<p>• <b>Edit</b> (F2): changes the value or the type of the selected variable.</p>"
+    "<p>• <b>Remove</b> (Delete): frees the selected variable, after asking. Other programs using it lose it too. gsh's own variables, such as <tt>path</tt>, <tt>prompt</tt> and <tt>history</tt>, cannot be removed: Remove is greyed out for them.</p>"
+    "<p>Add is the button at the top. View, Edit and Remove are in the menu that a right click on a variable opens, with Help.</p>"
+    "<h3>Types</h3>"
+    "<p>• <b>String</b>: the text as typed, several lines allowed</p>"
+    "<p>• <b>Integer</b>, <b>Long</b>: a whole number, <tt>42</tt>, <tt>-7</tt></p>"
+    "<p>• <b>Float</b>: a number with a dot, <tt>3.25</tt></p>"
+    "<p>• <b>Boolean</b>: <tt>True</tt> or <tt>False</tt></p>"
+    "<p>• <b>Date</b>: <tt>2026-12-02 14:30:00</tt>, the time may be left out</p>"
+    "<p>• <b>Gambas expression</b>: anything Gambas can evaluate. <tt>[1, 2, 3]</tt> an Integer[], "
+    "<tt>[\"a\", \"b\"]</tt> a String[], <tt>[\"key\": 1, \"other\": \"x\"]</tt> a Collection, "
+    "<tt>[:]</tt> an empty Collection, <tt>\"text\"</tt>, <tt>2 * 21</tt>, <tt>Now</tt>, <tt>Null</tt></p>"
+    "<p>Editing an array keeps its kind: <tt>[1, 2]</tt> typed for a Long[] stays a Long[]. "
+    "Objects other than arrays and collections can be viewed but not edited.</p>"
+    "<h3>Notes</h3>"
+    "<p>• The type of a variable cannot change while a program waits for it to change (NotifyChange); "
+    "saving then shows the library's message.</p>"
+    "<p>• Not shown, and not allowed as names: gsh's stored <tt>sub.</tt>, <tt>class.</tt> and <tt>struct.</tt> entries "
+    "and names starting with <tt>#</tt>. Private copies of other gsh sessions show as <tt>name@pid</tt>.</p>"
+    "<p>• When the segment does not exist, varwatch_gui makes it the way gsh does and loads gsh's image "
+    "(<tt>~/vars/gsh.image</tt>), so it works before any gsh runs. Closing the window does not save the image; "
+    "gsh saves it each time it exits.</p>"
+    "<p>• Keys in the table: Enter view, F2 edit, Delete remove, F1 this help.</p>"
+    "<p>Usage: <tt>varwatch_gui [segment]</tt>. The text version is <tt>varwatch</tt>, the panel icon <tt>varwatch_tray</tt>.</p>"
+
+End
+
+Public Sub ViewVar_Click()
+
+  Grid_Activate()
+
+End
+
+Public Sub AddVar_Click()
+
+  EditWindow("", Null, True)
+
+End
+
+Public Sub EditVar_Click()
+
+  Dim sName As String = Selected()
+  Dim vValue As Variant
+
+  If Not sName Then Return
+  If Not SharedMem.Exist(sName) Then
+    Message.Info(sName & " has been freed")
+    Return
+  Endif
+  Try vValue = SharedMem[sName]
+  If Error Then
+    Message.Error("Cannot read " & sName & ":\n\n" & Error.Text)
+    Return
+  Endif
+  EditWindow(sName, vValue, False)
+
+End
+
+'' Free the selected variable, after asking
+Public Sub RemoveVar_Click()
+
+  Dim sName As String = Selected()
+
+  If Not sName Then Return
+  If IsSystem(sName) Then
+    Message.Info(sName & " is one of gsh's own variables and cannot be removed here.")
+    Return
+  Endif
+  If Message.Question("Free the variable " & sName & "?\n\nOther programs using it lose it too.", "Free", "Cancel") <> 1 Then Return
+  Try SharedMem.Free(sName)
+  If Error Then
+    Message.Error("Cannot free " & sName & ":\n\n" & Error.Text)
+    Return
+  Endif
+  var_deleted(sName)
+
+End
+
+'' True for a variable gsh makes and uses itself, or a session's private copy of one (name@pid). gsh stores the
+'' list as #systemvars at every start; with an older gsh there is none and nothing is protected
+Private Sub IsSystem(sName As String) As Boolean
+
+  Dim aNames As String[]
+  Dim iAt As Integer = RInStr(sName, "@")
+
+  If Not SharedMem.Exist("#systemvars") Then Return False   ' the library prints its own error for a missing name
+  Try aNames = SharedMem["#systemvars"]
+  If Error Or If Not aNames Then Return False
+  If iAt > 1 Then sName = Left(sName, iAt - 1)
+  Return aNames.Find(sName, gb.IgnoreCase) >= 0
+
+End
+
+'' The name in the selected row, "" when none or it is being freed
+Private Sub Selected() As String
+
+  If $hGrid.Row < 0 Or If $hGrid.Row > $aNames.Max Then Return ""
+  If $cGone.Exist($aNames[$hGrid.Row]) Then Return ""
+  Return $aNames[$hGrid.Row]
+
+End
+
+'' The window to make a variable (bNew) or change the value of sName, one at a time
+Private Sub EditWindow(sName As String, vValue As Variant, bNew As Boolean)
+
+  Dim hRow As HBox
+  Dim hLabel As Label
+  Dim hButton As Button
+  Dim sType As String = ValueKind(vValue)
+
+  If $hEdForm Then
+    $hEdForm.Raise()
+    Return
+  Endif
+  If Not bNew And If Not sType Then
+    Message.Info(sName & " holds a " & TypeName(vValue) & ", which cannot be edited here")
+    Return
+  Endif
+  If bNew Then sType = "String"
+
+  $bEdNew = bNew
+  $cEdShape = New Collection
+  If Not bNew Then Shape(vValue, "@", $cEdShape)          ' @ the whole value: a collection key cannot be ""
+
+  $hEdForm = New Form As "EdForm"
+  $hEdForm.Text = If(bNew, "Add a variable", "Edit " & sName)
+  $hEdForm.Arrangement = Arrange.Vertical
+  $hEdForm.Padding = 8
+  $hEdForm.Spacing = 6
+  $hEdForm.Resize(600, 420)
+
+  hRow = New HBox($hEdForm)
+  hRow.Height = 30
+  hRow.Spacing = 6
+  hLabel = New Label(hRow)
+  hLabel.Text = "Name"
+  hLabel.Width = 60
+  $hEdName = New TextBox(hRow)
+  $hEdName.Expand = True
+  $hEdName.Text = sName
+  $hEdName.ReadOnly = Not bNew
+
+  hRow = New HBox($hEdForm)
+  hRow.Height = 30
+  hRow.Spacing = 6
+  hLabel = New Label(hRow)
+  hLabel.Text = "Type"
+  hLabel.Width = 60
+  $hEdType = New ComboBox(hRow) As "EdType"
+  $hEdType.ReadOnly = True
+  $hEdType.List = ["String", "Integer", "Long", "Float", "Boolean", "Date", ExpressionType]
+  $hEdType.Width = 200
+  $hEdHint = New Label(hRow)
+  $hEdHint.Expand = True
+
+  $hEdValue = New TextArea($hEdForm)
+  $hEdValue.Expand = True
+  $hEdValue.Font = Font["Monospace"]
+  $hEdValue.Text = If(bNew, "", ValueText(vValue, sType))
+
+  $hEdError = New Label($hEdForm)
+  $hEdError.Height = 22
+  $hEdError.Foreground = Color.Red
+
+  hRow = New HBox($hEdForm)
+  hRow.Height = 32
+  hRow.Spacing = 6
+  hLabel = New Label(hRow)
+  hLabel.Expand = True
+  hButton = New Button(hRow) As "EdCancel"
+  hButton.Text = "Cancel"
+  hButton.Width = 90
+  hButton.Cancel = True
+  hButton = New Button(hRow) As "EdSave"
+  hButton.Text = If(bNew, "Add", "Save")
+  hButton.Width = 90
+
+  $hEdType.Text = sType
+  EdType_Click()
+  $hEdForm.Show()
+  If bNew Then
+    $hEdName.SetFocus()
+  Else
+    $hEdValue.SetFocus()
+  Endif
+
+End
+
+'' What to type for the chosen type
+Public Sub EdType_Click()
+
+  Select Case $hEdType.Text
+    Case "String"
+      $hEdHint.Text = "the text as it is, over several lines if needed"
+    Case "Integer", "Long"
+      $hEdHint.Text = "a whole number"
+    Case "Float"
+      $hEdHint.Text = "a number, with a . for the decimals"
+    Case "Boolean"
+      $hEdHint.Text = "True or False"
+    Case "Date"
+      $hEdHint.Text = "yyyy-mm-dd hh:nn:ss, the time may be left out"
+    Case Else
+      $hEdHint.Text = "\"text\", 42, [1, 2], [\"key\": 1], [:], Null"
+  End Select
+  $hEdError.Text = ""
+
+End
+
+Public Sub EdCancel_Click()
+
+  $hEdForm.Close()
+
+End
+
+Public Sub EdForm_Close()
+
+  $hEdForm = Null
+
+End
+
+'' Check the name and the value, write it, close the window. A mistake is shown in red and the window stays
+Public Sub EdSave_Click()
+
+  Dim sName As String = Trim($hEdName.Text)
+  Dim vValue As Variant
+  Dim bKnown As Boolean
+
+  If Not sName Then
+    $hEdError.Text = "The name is empty"
+    Return
+  Endif
+  If Hidden(sName) Then
+    $hEdError.Text = "Names starting with #, sub., class. or struct. belong to gsh and the library"
+    Return
+  Endif
+  Try vValue = ParseValue($hEdType.Text, $hEdValue.Text)
+  If Error Then
+    $hEdError.Text = Error.Text
+    Return
+  Endif
+  If $bEdNew And If SharedMem.Exist(sName) Then
+    If Message.Question(sName & " exists already. Replace its value?", "Replace", "Cancel") <> 1 Then Return
+  Endif
+
+  bKnown = $cPreview.Exist(sName) And Not $cGone.Exist(sName)
+  Try SharedMem[sName] = vValue
+  If Error Then
+    $hEdError.Text = Error.Text
+    Return
+  Endif
+  $hEdForm.Close()
+
+  If bKnown Then                                         ' yellow and logged now, not at the next read
+    If ReadAgain(sName) Then Refill()
+  Else
+    newvar_created(vValue, sName)
+  Endif
+
+End
+
+'' The type the window starts with for vValue, "" when it cannot be edited: an object other than an array or
+'' a collection
+Private Sub ValueKind(vValue As Variant) As String
+
+  Select Case TypeOf(vValue)
+    Case gb.String
+      Return "String"
+    Case gb.Boolean
+      Return "Boolean"
+    Case gb.Byte, gb.Short, gb.Integer
+      Return "Integer"
+    Case gb.Long
+      Return "Long"
+    Case gb.Single, gb.Float
+      Return "Float"
+    Case gb.Date
+      Return "Date"
+    Case gb.Null
+      Return ExpressionType
+    Case gb.Object
+      If vValue = Null Then Return ExpressionType
+      If Not Literal(vValue) Then Return ""
+      Return ExpressionType
+  End Select
+  Return ""
+
+End
+
+'' vValue as it is typed for sType
+Private Sub ValueText(vValue As Variant, sType As String) As String
+
+  Select Case sType
+    Case "String"
+      Return vValue
+    Case "Boolean"
+      Return If(vValue, "True", "False")
+    Case "Date"
+      Return Format(vValue, DateFormat)
+    Case "Integer", "Long", "Float"
+      Return CStr(vValue)
+    Case Else
+      Return Pretty(vValue, "")
+  End Select
+
+End
+
+'' vValue as a Gambas expression Eval turns back into it, "" when there is none: an object other than an array
+'' or a collection, or one inside them
+Private Sub Literal(vValue As Variant) As String
+
+  Dim aItems As New String[]
+  Dim sItem As String
+
+  Select Case TypeOf(vValue)
+    Case gb.Null
+      Return "Null"
+    Case gb.String
+      Return Quote(vValue)
+    Case gb.Boolean
+      Return If(vValue, "True", "False")
+    Case gb.Byte, gb.Short, gb.Integer, gb.Long
+      Return CStr(vValue)
+    Case gb.Single, gb.Float
+      sItem = CStr(vValue)
+      If InStr(sItem, ".") = 0 And If InStr(sItem, "E") = 0 And If InStr(sItem, "N") = 0 Then sItem &= ".0"   ' stays a Float
+      Return sItem
+    Case gb.Date
+      Return "Date(" & Format(vValue, "yyyy, m, d, h, n, s") & ")"
+    Case gb.Object
+      If vValue = Null Then Return "Null"
+      If vValue Is Collection Then
+        If vValue.Count = 0 Then Return "[:]"
+        For Each vItem As Variant In vValue
+          sItem = Literal(vItem)
+          If Not sItem Then Return ""
+          aItems.Add(Quote(vValue.Key) & ": " & sItem)
+        Next
+        Return "[" & aItems.Join(", ") & "]"
+      Endif
+      If vValue Is Array Then
+        For Each vItem In vValue
+          sItem = Literal(vItem)
+          If Not sItem Then Return ""
+          aItems.Add(sItem)
+        Next
+        Return "[" & aItems.Join(", ") & "]"
+      Endif
+  End Select
+  Return ""
+
+End
+
+'' vValue as an expression laid out for editing: a collection one key a line, an array one item a line, nested
+'' ones indented. ParseValue joins the lines again
+Private Sub Pretty(vValue As Variant, sIndent As String) As String
+
+  Dim sOne As String = Literal(vValue)
+  Dim aLines As New String[]
+  Dim sItem As String
+
+  If Not sOne Or If TypeOf(vValue) <> gb.Object Or If vValue = Null Then Return sOne
+  If vValue.Count = 0 Then Return sOne
+  For Each vItem As Variant In vValue
+    sItem = Pretty(vItem, sIndent & "  ")
+    If vValue Is Collection Then sItem = Quote(vValue.Key) & ": " & sItem
+    aLines.Add(sIndent & "  " & sItem)
+  Next
+  Return "[\n" & aLines.Join(",\n") & "\n" & sIndent & "]"
+
+End
+
+'' The value typed for sType, an error with a message when it does not fit
+Private Sub ParseValue(sType As String, sText As String) As Variant
+
+  Dim sTrim As String = Trim(sText)
+  Dim vValue As Variant
+  Dim lValue As Long
+  Dim cEmpty As New Collection
+
+  Select Case sType
+    Case "String"
+      Return sText
+    Case "Integer"
+      Try lValue = CLong(sTrim)
+      If Error Or If sTrim = "" Then Error.Raise("Not a whole number: " & sTrim)
+      If lValue < -2147483648 Or lValue > 2147483647 Then Error.Raise("Too big for an Integer, use Long")
+      Return CInt(lValue)
+    Case "Long"
+      Try lValue = CLong(sTrim)
+      If Error Or If sTrim = "" Then Error.Raise("Not a whole number: " & sTrim)
+      Return lValue
+    Case "Float"
+      Try vValue = CFloat(sTrim)
+      If Error Or If sTrim = "" Then Error.Raise("Not a number: " & sTrim)
+      Return vValue
+    Case "Boolean"
+      Select Case LCase(sTrim)
+        Case "true", "1", "yes"
+          Return True
+        Case "false", "0", "no"
+          Return False
+      End Select
+      Error.Raise("Type True or False")
+    Case "Date"
+      Return ParseDate(sTrim)
+    Case Else
+      sTrim = Trim(Split(sText, "\n").Join(" "))           ' Eval takes no line break after [ or before ]; a string
+      If sTrim = "" Then Error.Raise("Type an expression, Null for none")   ' literal cannot hold one, Quote writes \n
+      sTrim = EmptyCollections(sTrim, cEmpty)
+      Try vValue = Eval(sTrim, cEmpty)
+      If Error Then Error.Raise("Not a Gambas expression: " & Error.Text)
+      Return Restore(vValue, "@", $cEdShape)               ' [1, 2] for a Long[] stays a Long[]
+  End Select
+
+End
+
+'' Note the type of vValue and of every part of it, by path: a collection key or an array index each step
+Private Sub Shape(vValue As Variant, sPath As String, cShape As Collection)
+
+  Dim iIndex As Integer
+
+  If TypeOf(vValue) <> gb.Object Then
+    cShape[sPath] = TypeOf(vValue)                       ' a number: gb.Integer, gb.Long...
+    Return
+  Endif
+  If vValue = Null Then Return
+  cShape[sPath] = Object.Type(vValue)
+  If vValue Is Collection Then
+    For Each vItem As Variant In vValue
+      Shape(vItem, sPath & "/" & Quote(vValue.Key), cShape)
+    Next
+  Else If vValue Is Array Then
+    For Each vItem In vValue
+      Shape(vItem, sPath & "/" & CStr(iIndex), cShape)
+      Inc iIndex
+    Next
+  Endif
+
+End
+
+'' vValue made by Eval with the types the edited value had at the same paths: Eval makes [1, 2] an Integer[] and 5
+'' an Integer whatever they were. Parts at new paths, or that do not convert, keep the type Eval gave them
+Private Sub Restore(vValue As Variant, sPath As String, cShape As Collection) As Variant
+
+  Dim vOld As Variant = cShape[sPath]
+  Dim aKeys As New String[]
+  Dim hArray As Object
+  Dim aItems As New Variant[]
+  Dim iIndex As Integer
+  Dim vItem As Variant
+  Dim bFits As Boolean
+
+  If TypeOf(vValue) <> gb.Object Then
+    If TypeOf(vOld) <> gb.Integer Or If vOld = TypeOf(vValue) Then Return vValue
+    Select Case vOld                                     ' only between number types
+      Case gb.Byte, gb.Short, gb.Integer, gb.Long, gb.Single, gb.Float
+        Select Case TypeOf(vValue)
+          Case gb.Byte, gb.Short, gb.Integer, gb.Long, gb.Single, gb.Float
+            Try vItem = ToNumber(vValue, vOld)
+            If Not Error And If vItem = vValue Then Return vItem   ' 2.5 typed for an Integer stays a Float
+        End Select
+    End Select
+    Return vValue
+  Endif
+  If vValue = Null Then Return vValue
+
+  If vValue Is Collection Then
+    For Each vItem In vValue
+      aKeys.Add(vValue.Key)
+    Next
+    For Each sKey As String In aKeys                      ' not while walking it
+      vValue[sKey] = Restore(vValue[sKey], sPath & "/" & Quote(sKey), cShape)
+    Next
+    Return vValue
+  Endif
+
+  If vValue Is Array Then
+    For Each vItem In vValue
+      aItems.Add(Restore(vItem, sPath & "/" & CStr(iIndex), cShape))
+      Inc iIndex
+    Next
+    If TypeOf(vOld) = gb.String And If vOld Ends "[]" And If vOld <> Object.Type(vValue) Then
+      Try hArray = Object.New(vOld)
+      If hArray Then
+        bFits = True
+        For Each vItem In aItems
+          Try hArray.Add(vItem)
+          If Error Then
+            bFits = False                                 ' an item of another kind now: the array Eval made
+            Break
+          Endif
+        Next
+        If bFits Then Return hArray
+      Endif
+    Endif
+    For iIndex = 0 To aItems.Max                         ' the items restored in the array Eval made
+      Try vValue[iIndex] = aItems[iIndex]
+    Next
+    Return vValue
+  Endif
+  Return vValue
+
+End
+
+'' vValue as the number type iType, an error when it does not fit
+Private Sub ToNumber(vValue As Variant, iType As Integer) As Variant
+
+  Select Case iType
+    Case gb.Byte
+      Return CByte(vValue)
+    Case gb.Short
+      Return CShort(vValue)
+    Case gb.Integer
+      Return CInt(vValue)
+    Case gb.Long
+      Return CLong(vValue)
+    Case gb.Single
+      Return CSingle(vValue)
+  End Select
+  Return CFloat(vValue)
+
+End
+
+'' Each [:] outside a string literal becomes a name that cEmpty gives a new Collection: Gambas has no literal
+'' for an empty collection, and Eval does not allow New
+Private Sub EmptyCollections(sText As String, cEmpty As Collection) As String
+
+  Dim sResult As String
+  Dim iPos As Integer = 1
+  Dim sChar As String
+  Dim bString As Boolean
+  Dim sName As String
+
+  While iPos <= Len(sText)
+    sChar = Mid(sText, iPos, 1)
+    If bString Then
+      If sChar = "\\" Then                              ' an escape: the next character too
+        sResult &= Mid(sText, iPos, 2)
+        iPos += 2
+        Continue
+      Endif
+      If sChar = "\"" Then bString = False
+    Else If sChar = "\"" Then
+      bString = True
+    Else If Mid(sText, iPos, 3) = "[:]" Then
+      sName = "EmptyCollection" & CStr(cEmpty.Count + 1) & "__"
+      cEmpty[sName] = New Collection
+      sResult &= sName
+      iPos += 3
+      Continue
+    Endif
+    sResult &= sChar
+    Inc iPos
+  Wend
+  Return sResult
+
+End
+
+'' yyyy-mm-dd, then hh:nn and :ss when given
+Private Sub ParseDate(sText As String) As Date
+
+  Dim aPart As String[] = Split(Replace(Replace(sText, "T", " "), "/", "-"), "- :", "", True)
+  Dim aNumber As New Integer[]
+
+  If aPart.Count <> 3 And If aPart.Count <> 5 And If aPart.Count <> 6 Then Error.Raise("Type the date as " & DateFormat)
+  For Each sPart As String In aPart
+    If Not IsDigit(sPart) Then Error.Raise("Type the date as " & DateFormat)
+    aNumber.Add(CInt(sPart))
+  Next
+  aNumber.Resize(6)
+  Try Return Date(aNumber[0], aNumber[1], aNumber[2], aNumber[3], aNumber[4], aNumber[5])
+  Error.Raise("No such date: " & sText)
+
+End
+
 '' A row of the event log
 Public Sub Log_Data(Row As Integer, Column As Integer)
 
@@ -517,6 +1213,8 @@ Private Sub Preview(vValue As Variant) As String
   Select Case TypeOf(vValue)
     Case gb.Null
       Return "Null"
+    Case gb.Boolean
+      Return If(vValue, "True", "False")
     Case gb.String
       sText = Replace(Replace(vValue, "\t", " "), "\r", "")      ' Quote writes a newline as \n
       Return Quote(Left(sText, 300))
@@ -526,7 +1224,11 @@ Private Sub Preview(vValue As Variant) As String
         sText = "[" & CStr(vValue.Count) & "] "
         For Each vItem As Variant In vValue
           If iShown > 0 Then sText &= ", "
-          sText &= IIf(TypeOf(vItem) = gb.String, Quote(Left(vItem, 40)), CStr(vItem))
+          If TypeOf(vItem) = gb.String Then                ' not IIf: it works out both, Left() of a number fails
+            sText &= Quote(Left(vItem, 40))
+          Else
+            sText &= Preview(vItem)
+          Endif
           Inc iShown
           If iShown >= 12 Or Len(sText) > 300 Then
             sText &= ", ..."
