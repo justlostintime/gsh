@@ -1,4 +1,9 @@
 * Wed Dec 02 2026 Brian G <justlostintime@gmail.com> 1.8.5
+
+* Wed Dec 02 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 11 (1.8.5-11, 1.8.5-0ubuntu11): varwatch_gui adds, edits and frees variables: an Add button, and View, Edit, Remove and Help in the right click menu of a row (F2 edits, Delete frees, F1 help); values are typed as String, Integer, Long, Float, Boolean, Date or a Gambas expression for arrays and collections, laid out one item a line, and keep the types they had, nested ones too; gsh's own variables cannot be removed: gsh stores its list of them as #systemvars at every start; a help page; the system variable list gained envresync, lasthelp, lasthtmlhelp and laststatus, which clearvars deleted; varwatch and varwatch_gui no longer crash on an array of numbers and show Booleans as True and False
+
+* Wed Dec 02 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 10 (1.8.5-10, 1.8.5-0ubuntu10): the varwatch_tray right click menu shows in the desktop panel, it is exported over DBus; before, the panel showed no menu
 
 * Wed Dec 02 2026 Brian G <justlostintime@gmail.com> 1.8.5
