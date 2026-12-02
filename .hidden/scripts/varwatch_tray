@@ -22,6 +22,7 @@ Private $sSegment As String
 Private $sGui As String                                 ' the path of varwatch_gui
 Private $hTray As TrayIcon
 Private $hHolder As Window                              ' never shown: the menus need a window
+Private $hTrayEvents As Observer                        ' the tray's events, its parent is $hHolder
 Private $hMenu As Menu
 Private $hShow As Menu
 Private $hAutostart As Menu
@@ -52,6 +53,8 @@ Public Sub Main()
 
   $hHolder = New Window
   $hMenu = New Menu($hHolder, True) As "TrayMenu"
+  $hMenu.Name = "TrayMenu"                              ' TrayIcon.PopupMenu finds it by name
+  $hMenu.Text = "varwatch"                              ' a menu with no text is exported as a separator
   $hShow = New Menu($hMenu) As "ShowItem"
   $hShow.Text = "Show variables"
   hItem = New Menu($hMenu)                              ' a separator
@@ -62,7 +65,12 @@ Public Sub Main()
   hItem = New Menu($hMenu) As "QuitItem"
   hItem.Text = "Quit"
 
-  $hTray = New TrayIcon As "Tray"
+  ' The panel reads the menu over DBus (com.canonical.dbusmenu), which TrayIcon.PopupMenu exports. It looks the
+  ' menu up in the window of the tray's parent, so the tray belongs to $hHolder and an Observer brings its events here
+  $hTray = New TrayIcon
+  Object.Attach($hTray, $hHolder, "TrayHolder")
+  $hTrayEvents = New Observer($hTray) As "Tray"
+  $hTray.PopupMenu = "TrayMenu"
   ShowState()
   $hTray.Show()
   ' Main returns, the tray icon keeps the program running until Quit
@@ -73,14 +81,6 @@ End
 Public Sub Tray_Click()
 
   Toggle()
-
-End
-
-'' Right click: the menu, shown here as the script has no form for TrayIcon.PopupMenu to find it in
-Public Sub Tray_Menu()
-
-  TrayMenu_Show()
-  $hMenu.Popup()
 
 End
 
