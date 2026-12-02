@@ -1,4 +1,7 @@
 * Wed Dec 02 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 10 (1.8.5-10, 1.8.5-0ubuntu10): the varwatch_tray right click menu shows in the desktop panel, it is exported over DBus; before, the panel showed no menu
+
+* Wed Dec 02 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 9 (1.8.5-9, 1.8.5-0ubuntu9): varwatch_tray puts an icon in the desktop panel's notification area, a click opens varwatch_gui and another closes it; the package starts it at login for every user from /etc/xdg/autostart, its menu turns that off or on for one user; one icon per segment; varwatch and varwatch_gui make a missing segment the way gsh does, with gsh's sizes and its image, so it works before any gsh runs and a gsh started later finds its variables
 
 * Sun Nov 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
