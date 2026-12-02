@@ -2900,6 +2900,38 @@ kill, end it too. varwatch_gui needs the gb.gui component and a Qt or GTK
 one: on Ubuntu and Debian install `gambas3-gb-gui` and `gambas3-gb-qt5`
 (or `gambas3-gb-gtk3`). The gsh package does not install them.
 
+### varwatch_tray: varwatch_gui from the Panel
+
+varwatch_tray puts an icon, an eye on a blue tile, in the notification area
+of the desktop panel. Click it to open varwatch_gui, click it again to close
+the window. A green dot on the icon shows the window is open, and the tooltip
+names the segment. It takes the same segment name as varwatch_gui:
+
+```
+/usr/share/gsh/scripts/varwatch_tray &          # gsh's segment
+/usr/share/gsh/scripts/varwatch_tray zqtest &   # a gsh -s zqtest
+```
+
+Right click the icon for its menu:
+
+- Show variables or Hide variables: the same as a click
+- Start with the desktop: when ticked, varwatch_tray starts with the same
+  segment each time you log in, through
+  `~/.config/autostart/varwatch_tray.desktop`; untick it to remove that file
+- Quit: closes the window too, and removes the icon
+
+If varwatch_gui cannot start, for example because no gsh has made the
+segment yet, a message shows what it wrote. varwatch_tray looks for
+varwatch_gui next to itself, then in /usr/share/gsh/scripts, then in the
+PATH.
+
+In MATE the icon shows in the Notification Area or the XApp Status applet of
+the panel; add one of them to the panel if it has neither. Other desktops
+with a system tray or StatusNotifierItem support show it too. varwatch_tray
+needs what varwatch_gui needs and the gb.gui.trayicon component: on Ubuntu
+and Debian install `gambas3-gb-dbus-trayicon`, and `gambas3-gb-gui-trayicon`
+where your Gambas packages it apart from `gambas3-runtime`.
+
 ### Job control
 
 Job control allows the user to keep track of jobs executing in
