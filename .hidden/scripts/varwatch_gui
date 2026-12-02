@@ -7,7 +7,9 @@
 ' click or Enter on a row shows the whole value, Escape closes it. New variables are green for a few seconds, freed ones red until
 ' they go, changed values yellow. Values are read again, 4 times a second for the rows in view and every 2
 ' seconds for all: NotifyChange is not used, a process waiting on a variable stops other processes changing its
-' type. It only reads: the segment must exist already. Not shown: gsh's sub., class. and struct. entries and
+' type. When the segment does not exist yet it is made the way gsh makes it, with gsh's default sizes and its
+' image (~/vars/gsh.image, or ~/vars/<segment>.image for gsh -s), so a gsh started later finds its variables:
+' a gsh joining a segment uses it as it is and does not load the image. Not shown: gsh's sub., class. and struct. entries and
 ' names starting with #, the library's own variables among them. The text version is varwatch.
 
 Class SharedMem
@@ -23,8 +25,11 @@ Private Const LogLines As Integer = 500                 ' events kept in the log
 Private Const NewColour As Integer = &HC8F0C8           ' row backgrounds, the text on them is black
 Private Const GoneColour As Integer = &HF4C4C4
 Private Const ChangedColour As Integer = &HF8EEA0
+Private Const GshMemSize As Integer = 20512000          ' gsh's defaults for a segment it makes, gsh -M and -D
+Private Const GshDictSize As Integer = 2512000
 
 Private $sSegment As String
+Private $sImage As String                                ' the image the segment was made from, "" none
 Private $cPreview As New Collection(gb.IgnoreCase)       ' name -> its value as one line
 Private $cType As New Collection(gb.IgnoreCase)          ' name -> its type
 Private $cNew As New Collection(gb.IgnoreCase)           ' name -> Timer when it was made
@@ -52,13 +57,7 @@ Public Sub Main()
   $sSegment = User.Name & "gsh"
   If Args.Count > 1 Then $sSegment = Args[1]
   If $sSegment Begins "/" Then $sSegment = Mid($sSegment, 2)
-  If Not Exist("/dev/shm/" & $sSegment) Then Fail("no shared memory segment " & $sSegment & ", start the program that makes it first")
-
-  SharedMem.BeginNamed($sSegment)
-  If SharedMem.CreatedSegment Then                       ' it ended just now: do not keep an empty one alive
-    SharedMem.End()
-    Fail("the segment " & $sSegment & " ended")
-  Endif
+  Open()
 
   For Each sName As String In SharedMem.Variables("*")  ' what is there now
     If Not Hidden(sName) Then Remember(sName)
@@ -67,6 +66,7 @@ Public Sub Main()
   SharedMem.NotifyDeleted(Me)                           ' var_deleted(Name)
 
   MakeWindow()
+  If SharedMem.CreatedSegment Then AddLog("made the segment " & $sSegment & If($sImage, " from " & $sImage, ", empty: there is no image"), -1)
   AddLog("watching " & CStr($cPreview.Count) & " variables of " & $sSegment, -1)
   Refill()
 
@@ -78,6 +78,23 @@ Public Sub Main()
   Signal[Signal.SIGTERM].Catch
   Signal[Signal.SIGHUP].Catch
   ' Main returns, the window keeps the program running until it is closed
+
+End
+
+'' Join the segment, or make it as gsh does: its image is loaded by the process that makes the segment, before
+'' any other can open it. Only gsh's own segment, or a gsh -s one with an image, is made: another program's
+'' segment must exist already
+Private Sub Open()
+
+  Dim sImage As String = If($sSegment = User.Name & "gsh", "gsh.image", $sSegment & ".image")
+  Dim bImage As Boolean = Exist(SharedMem.DefaultSaveLocation & sImage)
+
+  If Not Exist("/dev/shm/" & $sSegment) And If Not bImage And If $sSegment <> User.Name & "gsh" Then
+    Fail("no shared memory segment " & $sSegment & " and no image " & SharedMem.DefaultSaveLocation & sImage & " to make it from")
+  Endif
+  SharedMem.CollectMemLen = GshDictSize                 ' used only when this process makes the segment
+  SharedMem.BeginNamed($sSegment, GshMemSize, False, If(bImage, sImage, ""))
+  If SharedMem.CreatedSegment And If bImage Then $sImage = SharedMem.DefaultSaveLocation & sImage
 
 End
 

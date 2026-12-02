@@ -7,6 +7,11 @@
 ' window is open. The menu of the icon (right click) opens or closes the window, starts the icon with the
 ' desktop or not, and quits. In MATE it shows in the Notification Area or the XApp Status applet of the panel.
 ' varwatch_gui is looked for next to this script, then in /usr/share/gsh/scripts, then in the PATH.
+'
+' The gsh package starts it for every user at login, from /etc/xdg/autostart/varwatch_tray.desktop. Unticking
+' "Start with the desktop" writes ~/.config/autostart/varwatch_tray.desktop with Hidden=true, which turns that
+' off for this user only; without the system entry the menu writes or removes a user entry of its own. One icon
+' runs per user and segment: a second varwatch_tray for the same segment ends at once.
 
 Use "gb.gui", "gb.gui.trayicon", "gb.util"
 
@@ -24,6 +29,7 @@ Private $hGui As Process
 Private $sErrors As String                              ' what varwatch_gui wrote to stderr
 Private $hIdle As Picture
 Private $hOpen As Picture
+Private $sPidFile As String                             ' holds the pid of the running icon for this segment
 
 Public Sub Main()
 
@@ -32,6 +38,8 @@ Public Sub Main()
   $sSegment = User.Name & "gsh"
   If Args.Count > 1 Then $sSegment = Args[1]
   If $sSegment Begins "/" Then $sSegment = Mid($sSegment, 2)
+
+  If Running() Then Quit 0                              ' an icon for this segment is there already
 
   $sGui = FindGui()
   If Not $sGui Then
@@ -86,13 +94,13 @@ End
 Public Sub TrayMenu_Show()
 
   $hShow.Text = If($hGui, "Hide variables", "Show variables")
-  $hAutostart.Value = Exist(AutostartFile())
+  $hAutostart.Value = AutostartOn()
 
 End
 
 Public Sub AutostartItem_Click()
 
-  SetAutostart(Not Exist(AutostartFile()))
+  SetAutostart(Not AutostartOn())
 
 End
 
@@ -100,6 +108,7 @@ Public Sub QuitItem_Click()
 
   Close()
   $hTray.Hide()
+  Try Kill $sPidFile
   Quit 0
 
 End
@@ -190,14 +199,44 @@ Private Sub AutostartFile() As String
 
 End
 
-'' Write or remove the autostart entry, which starts this script, with this segment, at login
+'' The entry the package installs, in /etc/xdg/autostart or another of $XDG_CONFIG_DIRS, "" when there is none
+Private Sub SystemAutostart() As String
+
+  Dim sDirs As String = Env["XDG_CONFIG_DIRS"]
+
+  If Not sDirs Then sDirs = "/etc/xdg"
+  For Each sDir As String In Split(sDirs, ":", "", True)
+    If Exist(sDir &/ "autostart" &/ AutostartName) Then Return sDir &/ "autostart" &/ AutostartName
+  Next
+  Return ""
+
+End
+
+'' True when the icon starts at login: the user's entry decides, else the system one
+Private Sub AutostartOn() As Boolean
+
+  Dim sText As String
+
+  If Not Exist(AutostartFile()) Then Return SystemAutostart() <> ""
+  Try sText = LCase(File.Load(AutostartFile()))
+  If InStr(sText, "\nhidden=true") Or If InStr(sText, "autostart-enabled=false") Then Return False
+  Return True
+
+End
+
+'' Start the icon at login or not. With the system entry: on removes the user's entry (or writes one naming
+'' another segment), off writes a user entry with Hidden=true. Without it the user's entry is written or removed
 Private Sub SetAutostart(bOn As Boolean)
 
   Dim sFile As String = AutostartFile()
-  Dim sScript As String = Application.Path &/ Application.Name
-  Dim sExec As String = DesktopQuote(sScript)
+  Dim bSystem As Boolean = SystemAutostart() <> ""
+  Dim sExec As String = DesktopQuote(Application.Path &/ Application.Name)
 
-  If Not bOn Then
+  If bOn And If bSystem And If $sSegment = User.Name & "gsh" Then
+    Try Kill sFile                                      ' the system entry starts it
+    Return
+  Endif
+  If Not bOn And If Not bSystem Then
     Try Kill sFile
     Return
   Endif
@@ -209,10 +248,31 @@ Private Sub SetAutostart(bOn As Boolean)
     "Comment=Watch the gsh shared variables from the panel\n"
     "Exec=" & sExec & "\n"
     "Icon=utilities-system-monitor\n"
-    "Terminal=false\n"
-    "X-MATE-Autostart-enabled=true\n"
-    "X-GNOME-Autostart-enabled=true\n")
+    "Terminal=false\n" &
+    If(bOn, "X-MATE-Autostart-enabled=true\nX-GNOME-Autostart-enabled=true\n", "Hidden=true\n"))
   If Error Then Message.Warning("Could not write " & sFile & ":\n\n" & Error.Text)
+
+End
+
+'' True when an icon for this segment runs already, else this one is recorded as the running one
+Private Sub Running() As Boolean
+
+  Dim sDir As String = Env["XDG_RUNTIME_DIR"]
+  Dim sPid As String
+  Dim sCommand As String
+
+  If Not sDir Or If Not IsDir(sDir) Then sDir = "/tmp"
+  $sPidFile = sDir &/ "varwatch_tray-" & User.Name & "-" & $sSegment & ".pid"
+  Try sPid = Trim(File.Load($sPidFile))
+  If sPid And If sPid <> CStr(Application.Id) Then
+    Try sCommand = File.Load("/proc" &/ sPid &/ "cmdline")
+    If InStr(sCommand, "varwatch_tray") Then
+      Error "varwatch_tray: already running for "; $sSegment; ", pid "; sPid
+      Return True
+    Endif
+  Endif
+  Try File.Save($sPidFile, CStr(Application.Id))
+  Return False
 
 End
 

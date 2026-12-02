@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=varwatch tray
+Comment=Watch the gsh shared variables from the panel
+Exec=/usr/share/gsh/scripts/varwatch_tray
+Icon=utilities-system-monitor
+Terminal=false
+NoDisplay=false
+X-MATE-Autostart-enabled=true
+X-MATE-Autostart-Delay=5
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5
