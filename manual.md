@@ -162,13 +162,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu8_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu8_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu9_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu9_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-8_all.deb
-sudo apt install ./gsh_1.8.5-8_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-9_all.deb
+sudo apt install ./gsh_1.8.5-9_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -2837,8 +2837,14 @@ process that uses the segment. It is installed with gsh in
 ```
 
 Run it in a second terminal while gsh or a program using the SharedMem
-library runs. The segment must exist already: varwatch only reads it, and
-ends with a message when there is no such segment.
+library runs, or before: varwatch does not need a gsh running. When the
+segment does not exist it makes it the way gsh does, with gsh's default
+sizes, and loads the image into it: `~/vars/gsh.image` for gsh's segment,
+`~/vars/<segment>.image` for a `gsh -s` one. A gsh started while varwatch
+runs joins the segment and finds its variables there. A segment of another
+program, with no image of that name, must exist already: varwatch ends with
+a message. The event log says when varwatch made the segment. Quitting
+varwatch does not save the image; gsh saves it each time it exits.
 
 The screen shows:
 
@@ -2895,6 +2901,10 @@ window of its own: an array one item a line, a collection one key a line.
 Escape closes that window. Values are read again as varwatch does them, and
 the same variables are not shown.
 
+Like varwatch, varwatch_gui does not need a gsh running: it makes a missing
+segment from gsh's image the same way, and the event log says so. Closing the
+window does not save the image.
+
 Close the window to end it; Ctrl-C in the terminal it was started from, or
 kill, end it too. varwatch_gui needs the gb.gui component and a Qt or GTK
 one: on Ubuntu and Debian install `gambas3-gb-gui` and `gambas3-gb-qt5`
@@ -2915,13 +2925,20 @@ names the segment. It takes the same segment name as varwatch_gui:
 Right click the icon for its menu:
 
 - Show variables or Hide variables: the same as a click
-- Start with the desktop: when ticked, varwatch_tray starts with the same
-  segment each time you log in, through
-  `~/.config/autostart/varwatch_tray.desktop`; untick it to remove that file
+- Start with the desktop: ticked when varwatch_tray starts at login.
+  Untick it to stop that for your own login, tick it to start it again
 - Quit: closes the window too, and removes the icon
 
-If varwatch_gui cannot start, for example because no gsh has made the
-segment yet, a message shows what it wrote. varwatch_tray looks for
+The gsh package starts varwatch_tray for every user at login, from
+`/etc/xdg/autostart/varwatch_tray.desktop`. Unticking Start with the desktop
+writes `~/.config/autostart/varwatch_tray.desktop` with `Hidden=true`, which
+turns it off for that user only; ticking it again removes the file. Started by
+hand with another segment, ticking it writes an entry for that segment. Only
+one icon runs for each segment: a second varwatch_tray for the same segment
+says so and ends.
+
+If varwatch_gui cannot start, for example for a segment that does not exist
+and has no image, a message shows what it wrote. varwatch_tray looks for
 varwatch_gui next to itself, then in /usr/share/gsh/scripts, then in the
 PATH.
 
