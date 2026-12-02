@@ -1,0 +1,281 @@
+#!/usr/bin/env -S gsh -u --
+' varwatch_tray: an icon in the panel's notification area that opens varwatch_gui
+'
+' Usage:  varwatch_tray [segment]    without a name the segment of gsh, User.Name & "gsh", as varwatch_gui
+'
+' A click on the icon opens varwatch_gui, another click closes it again. The icon shows a green dot while the
+' window is open. The menu of the icon (right click) opens or closes the window, starts the icon with the
+' desktop or not, and quits. In MATE it shows in the Notification Area or the XApp Status applet of the panel.
+' varwatch_gui is looked for next to this script, then in /usr/share/gsh/scripts, then in the PATH.
+
+Use "gb.gui", "gb.gui.trayicon", "gb.util"
+
+Private Const IconSize As Integer = 64
+Private Const AutostartName As String = "varwatch_tray.desktop"
+
+Private $sSegment As String
+Private $sGui As String                                 ' the path of varwatch_gui
+Private $hTray As TrayIcon
+Private $hHolder As Window                              ' never shown: the menus need a window
+Private $hMenu As Menu
+Private $hShow As Menu
+Private $hAutostart As Menu
+Private $hGui As Process
+Private $sErrors As String                              ' what varwatch_gui wrote to stderr
+Private $hIdle As Picture
+Private $hOpen As Picture
+
+Public Sub Main()
+
+  Dim hItem As Menu
+
+  $sSegment = User.Name & "gsh"
+  If Args.Count > 1 Then $sSegment = Args[1]
+  If $sSegment Begins "/" Then $sSegment = Mid($sSegment, 2)
+
+  $sGui = FindGui()
+  If Not $sGui Then
+    Error "varwatch_tray: varwatch_gui not found"
+    Quit 1
+  Endif
+
+  $hIdle = MakeIcon(False)
+  $hOpen = MakeIcon(True)
+
+  $hHolder = New Window
+  $hMenu = New Menu($hHolder, True) As "TrayMenu"
+  $hShow = New Menu($hMenu) As "ShowItem"
+  $hShow.Text = "Show variables"
+  hItem = New Menu($hMenu)                              ' a separator
+  $hAutostart = New Menu($hMenu) As "AutostartItem"
+  $hAutostart.Text = "Start with the desktop"
+  $hAutostart.Toggle = True
+  hItem = New Menu($hMenu)
+  hItem = New Menu($hMenu) As "QuitItem"
+  hItem.Text = "Quit"
+
+  $hTray = New TrayIcon As "Tray"
+  ShowState()
+  $hTray.Show()
+  ' Main returns, the tray icon keeps the program running until Quit
+
+End
+
+'' Left click: open or close the window
+Public Sub Tray_Click()
+
+  Toggle()
+
+End
+
+'' Right click: the menu, shown here as the script has no form for TrayIcon.PopupMenu to find it in
+Public Sub Tray_Menu()
+
+  TrayMenu_Show()
+  $hMenu.Popup()
+
+End
+
+Public Sub ShowItem_Click()
+
+  Toggle()
+
+End
+
+'' Before the menu shows: the texts follow the state
+Public Sub TrayMenu_Show()
+
+  $hShow.Text = If($hGui, "Hide variables", "Show variables")
+  $hAutostart.Value = Exist(AutostartFile())
+
+End
+
+Public Sub AutostartItem_Click()
+
+  SetAutostart(Not Exist(AutostartFile()))
+
+End
+
+Public Sub QuitItem_Click()
+
+  Close()
+  $hTray.Hide()
+  Quit 0
+
+End
+
+'' Start varwatch_gui, or end the one this icon started
+Private Sub Toggle()
+
+  If $hGui Then
+    Close()
+    Return
+  Endif
+  $sErrors = ""
+  $hGui = Exec [$sGui, $sSegment] For Read As "Gui"
+  ShowState()
+
+End
+
+'' SIGTERM: gsh -u passes it on, varwatch_gui closes its window and leaves the segment. Process.Kill sends
+'' SIGKILL, which gsh cannot pass on: the script would be left running
+Private Sub Close()
+
+  If Not $hGui Then Return
+  Try Exec ["kill", "-TERM", CStr($hGui.Id)] Wait
+
+End
+
+Public Sub Gui_Read()
+
+  Dim sText As String
+
+  Try Read #Last, sText, -4096                          ' nothing is expected on stdout, keep the pipe empty
+
+End
+
+Public Sub Gui_Error(Text As String)
+
+  $sErrors &= Text
+
+End
+
+'' varwatch_gui ended: closed, killed or failed
+Public Sub Gui_Kill()
+
+  Dim iCode As Integer = Last.Value
+
+  $hGui = Null
+  ShowState()
+  If iCode <> 0 Then
+    Message.Warning("varwatch_gui could not watch " & $sSegment & ":\n\n" & If(Trim($sErrors), Trim($sErrors), "exit code " & CStr(iCode)))
+  Endif
+
+End
+
+'' The picture and the tooltip follow the window
+Private Sub ShowState()
+
+  If $hGui Then
+    $hTray.Picture = $hOpen
+    $hTray.Tooltip = "varwatch: " & $sSegment & " (open, click to close)"
+  Else
+    $hTray.Picture = $hIdle
+    $hTray.Tooltip = "varwatch: " & $sSegment & " (click to open)"
+  Endif
+
+End
+
+'' varwatch_gui next to this script, in /usr/share/gsh/scripts or in the PATH, "" when none
+Private Sub FindGui() As String
+
+  Dim sPath As String
+
+  For Each sPath In [Application.Path &/ "varwatch_gui", "/usr/share/gsh/scripts/varwatch_gui"]
+    If Exist(sPath) Then Return sPath
+  Next
+  For Each sDir As String In Split(Env["PATH"], ":", "", True)
+    If Exist(sDir &/ "varwatch_gui") Then Return sDir &/ "varwatch_gui"
+  Next
+  Return ""
+
+End
+
+Private Sub AutostartFile() As String
+
+  Dim sConfig As String = Env["XDG_CONFIG_HOME"]
+
+  If Not sConfig Then sConfig = User.Home &/ ".config"
+  Return sConfig &/ "autostart" &/ AutostartName
+
+End
+
+'' Write or remove the autostart entry, which starts this script, with this segment, at login
+Private Sub SetAutostart(bOn As Boolean)
+
+  Dim sFile As String = AutostartFile()
+  Dim sScript As String = Application.Path &/ Application.Name
+  Dim sExec As String = DesktopQuote(sScript)
+
+  If Not bOn Then
+    Try Kill sFile
+    Return
+  Endif
+  If $sSegment <> User.Name & "gsh" Then sExec &= " " & DesktopQuote($sSegment)
+  Try Shell.MkDir(File.Dir(sFile))                      ' the whole path, Mkdir makes one level only
+  Try File.Save(sFile, "[Desktop Entry]\n"
+    "Type=Application\n"
+    "Name=varwatch tray\n"
+    "Comment=Watch the gsh shared variables from the panel\n"
+    "Exec=" & sExec & "\n"
+    "Icon=utilities-system-monitor\n"
+    "Terminal=false\n"
+    "X-MATE-Autostart-enabled=true\n"
+    "X-GNOME-Autostart-enabled=true\n")
+  If Error Then Message.Warning("Could not write " & sFile & ":\n\n" & Error.Text)
+
+End
+
+'' An argument of a desktop file's Exec line: double quotes, as the spec has no single quotes, only when needed
+Private Sub DesktopQuote(sArg As String) As String
+
+  Dim sQuoted As String
+
+  If sArg Match "^[A-Za-z0-9_./+,:@=-]+$" Then Return sArg
+  sQuoted = Replace(sArg, "\\", "\\\\")
+  sQuoted = Replace(sQuoted, "\"", "\\\"")
+  sQuoted = Replace(sQuoted, "`", "\\`")
+  sQuoted = Replace(sQuoted, "$", "\\$")
+  Return "\"" & Replace(sQuoted, "%", "%%") & "\""
+
+End
+
+'' The icon, painted: an eye on a blue tile, with a green dot when the window is open
+Private Sub MakeIcon(bOpen As Boolean) As Picture
+
+  Dim hImage As New Image(IconSize, IconSize, Color.Transparent)
+  Dim s As Float = IconSize / 64
+
+  Paint.Begin(hImage)
+  Paint.Scale(s, s)
+
+  ' the tile
+  Paint.Rectangle(2, 2, 60, 60, 13)
+  Paint.Brush = Paint.LinearGradient(0, 2, 0, 62, [&H4A90E2, &H1C3F8C], [0, 1])
+  Paint.Fill(True)
+  Paint.Brush = Paint.Color(Color.SetAlpha(Color.White, 190))
+  Paint.LineWidth = 1.5
+  Paint.Stroke()
+
+  ' the white of the eye
+  Paint.MoveTo(8, 32)
+  Paint.CurveTo(18, 14, 46, 14, 56, 32)
+  Paint.CurveTo(46, 50, 18, 50, 8, 32)
+  Paint.ClosePath()
+  Paint.Brush = Paint.Color(&HF6F9FF)
+  Paint.Fill()
+
+  ' the iris, the pupil and a highlight
+  Paint.Ellipse(21, 21, 22, 22)
+  Paint.Brush = Paint.RadialGradient(32, 32, 11, 32, 32, [&H5FE0C8, &H128A8A], [0, 1])
+  Paint.Fill()
+  Paint.Ellipse(27, 27, 10, 10)
+  Paint.Brush = Paint.Color(&H0D1B2A)
+  Paint.Fill()
+  Paint.Ellipse(33, 26, 4, 4)
+  Paint.Brush = Paint.Color(Color.White)
+  Paint.Fill()
+
+  If bOpen Then
+    Paint.Ellipse(42, 42, 18, 18)
+    Paint.Brush = Paint.Color(&H2ECC40)
+    Paint.Fill(True)
+    Paint.Brush = Paint.Color(Color.White)
+    Paint.LineWidth = 3
+    Paint.Stroke()
+  Endif
+
+  Paint.End()
+  Return hImage.Picture
+
+End
