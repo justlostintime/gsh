@@ -162,13 +162,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu10_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu10_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu11_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu11_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-10_all.deb
-sudo apt install ./gsh_1.8.5-10_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-11_all.deb
+sudo apt install ./gsh_1.8.5-11_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -2567,6 +2567,11 @@ Returns 'true' if found, 'false' otherwise.\
 
 #### clearvars Clears all user defined shell variables from memory
 
+clearvars deletes every global variable you made; `clearvars "name"` deletes
+one, and a name may hold wildcards: `clearvars "b*"`. gsh's own variables are
+kept, and naming one gives an error: they are listed in `#systemvars`, which
+varwatch_gui uses too.
+
 #### compload Loads a gambas3 component into the image
 
 Compload "componentname" ...\
@@ -2900,6 +2905,41 @@ Double click a row, or press Enter on it, to see the whole value in a
 window of its own: an array one item a line, a collection one key a line.
 Escape closes that window. Values are read again as varwatch does them, and
 the same variables are not shown.
+
+#### Changing variables
+
+varwatch_gui can also make, change and free variables:
+
+- the Add button at the top makes a variable; if the name exists already it
+  asks before replacing the value
+- right click a variable for its menu: View shows the whole value, Edit
+  changes it, Remove frees it after asking, Help shows a help page. F2 edits
+  the selected variable, Delete frees it, F1 shows the help
+- gsh's own variables, such as `$path`, `$prompt` and `$history`, cannot be
+  removed: Remove is greyed out for them. gsh stores its list of them as
+  `#systemvars` each time it starts, the same list `clearvars` keeps
+
+The Add and Edit window has the name, a type and the value. The types are
+String (the text as typed, several lines allowed), Integer, Long, Float,
+Boolean (`True` or `False`), Date (`2026-12-02 14:30:00`, the time may be
+left out) and Gambas expression, for anything else Gambas can evaluate:
+
+```
+[1, 2, 3]                       ' an Integer[]
+["a", "b"]                      ' a String[]
+["key": 1, "other": [1.5, 2]]   ' a Collection
+[:]                             ' an empty Collection
+Null
+```
+
+Edit shows an array one item a line and a collection one key a line,
+nested ones indented; line breaks may go anywhere. Saving keeps the types
+the value had: `[5, 6]` typed for a Long[] stays a Long[], a number in a
+Variant[] or a collection keeps its type when its value fits, also in
+nested arrays and collections. New items get the type Gambas gives them.
+Objects other than arrays and collections can be viewed but not edited.
+The type of a variable cannot change while a program waits for it to change;
+saving then shows the library's message.
 
 Like varwatch, varwatch_gui does not need a gsh running: it makes a missing
 segment from gsh's image the same way, and the event log says so. Closing the
