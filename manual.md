@@ -1404,6 +1404,12 @@ Programs not used for 30 days are removed, at most once a day. The folder can
 be deleted at any time; it is filled again as programs run. Several gsh
 sessions can use it at the same time.
 
+Subs and classes, which gsh compiles and loads into itself, are cached the
+same way in \~/.cache/gambas3/gsh (\$XDG_CACHE_HOME/gambas3/gsh): a new
+session loads a sub it has compiled before instead of compiling it again. A
+sub or class is compiled again when its text, the components and libraries it
+uses or the Gambas version change.
+
 The programs gsh generates find their gsh through the environment variable
 GSH_PID, which holds the process id of the gsh that started them, so their
 text, and the cached program, is the same in every session. Subs defined in a
