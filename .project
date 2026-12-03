@@ -8,6 +8,7 @@ Component=gb.compress
 Component=gb.dbus
 Component=gb.debug
 Component=gb.eval
+Component=gb.hash
 Component=gb.image
 Component=gb.net
 Component=gb.pcre

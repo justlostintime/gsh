@@ -49,7 +49,7 @@ Public CompileOnly As Boolean = False
 '' existing sub, and it is deleted when the script ends.
 Public ScriptSubPrefix As String = ""                ' "" when not running a script file
 Public ScriptSubMap As New Collection                ' lower(name) -> unique name
-Private ScriptRunCount As Integer = 0
+Private ScriptDepth As Integer = 0                    ' nesting level of running script files
 '' Const declarations made at the top level of the running script. Each top level line
 '' runs as its own program, so these are re-declared in every later program and in the
 '' script's own subs.
@@ -931,6 +931,9 @@ Public Sub Main()
 
     unsetenv("LINES")                          ' inherited ones go stale at the first resize, see SIGWINCH
     unsetenv("COLUMNS")
+    ' the programs this gsh runs inherit it and read it at run time, so the generated code never
+    ' contains the pid and gb.scripter's cache can reuse it in later sessions. A nested gsh sets its own.
+    Env["GSH_PID"] = CStr(Application.Id)
     ' gsh -u [--] script args : the #! line of a compiled script. Only gb.scripter is needed, the
     ' rest of the start up (components, shared memory, image, profile) is skipped to start as fast as gbs3
     Dim iRunArg As Integer = Application.Args.All.Find("-u")
@@ -1131,9 +1134,7 @@ Public Sub Main()
         ExitProgram(Process.LastValue)
     Endif
 
-    ' Drop script subs left over from gsh processes that were killed or crashed
-    SweepStaleScriptSubs()
-    HereDoc.SweepStale()                 ' and here document text they left
+    HereDoc.SweepStale()                 ' drop here document text left by gsh processes that were killed or crashed
 
     ' Check for a list of script files on the command line
     If cmdLineParameters.count > 0 And If cmdLineParameters[0][0] <> "-" Then
@@ -1571,8 +1572,12 @@ Public Sub ScriptScopeStart(ScriptPath As String) As Variant[]
 
     sBase = RegExp.Replace(sBase, "[^a-z0-9_]", "_")
     If sBase = "" Then sBase = "script"
-    Inc ScriptRunCount
-    ScriptSubPrefix = "gss_" & CStr(Application.Id) & "_" & CStr(ScriptRunCount) & "_" & sBase & "_"
+    Inc ScriptDepth
+    ' The same script gets the same names every time (no pid), so the programs using its subs can be cached
+    ' by gb.scripter: script name, a hash of its full path (scripts of the same name in other folders) and the
+    ' nesting level (a script running itself). The subs are private to this gsh tree (SharedMem.AddPrivate),
+    ' so other gsh running the same script keep their own copies; sharedmem frees them when a tree ends or dies.
+    ScriptSubPrefix = "gss_" & sBase & "_" & Left(LCase(Hash.Md5(ScriptPath)), 8) & "_" & CStr(ScriptDepth) & "_"
     ScriptSubMap = New Collection
     ScriptConstTable = New String[]
     Return saved
@@ -1583,6 +1588,7 @@ End
 Public Sub ScriptScopeEnd(Optional saved As Variant[] = Null)
 
     FreeScriptSubs()
+    If ScriptDepth > 0 Then Dec ScriptDepth
     If saved Then
         ScriptSubPrefix = saved[0]
         ScriptSubMap = saved[1]
@@ -1603,30 +1609,6 @@ Public Sub FreeScriptSubs()
     Next
     ScriptSubMap.Clear()
     If ScriptSubPrefix <> "" And If SharedMem.exist("gssconst." & ScriptSubPrefix) Then Try SharedMem.Free("gssconst." & ScriptSubPrefix)
-
-End
-
-'' Remove script subs left behind by gsh processes that no longer exist (killed, crashed)
-Public Sub SweepStaleScriptSubs()
-
-    Dim aParts As String[]
-    Dim sym As String
-
-    For Each sym In SharedMem.Variables("sub.gss_*")
-        aParts = Split(sym, "_")                    ' sub.gss, pid, run, ...
-        If aParts.count < 3 Then Continue
-        If aParts[1] = CStr(Application.Id) Then Continue
-        If Not Exist("/proc" &/ aParts[1]) Then Try SharedMem.Free(sym)
-    Next
-    For Each sym In SharedMem.Variables("gssconst.gss_*")
-        aParts = Split(sym, "_")                    ' gssconst.gss, pid, run, ...
-        If aParts.count < 3 Then Continue
-        If aParts[1] = CStr(Application.Id) Then Continue
-        If Not Exist("/proc" &/ aParts[1]) Then Try SharedMem.Free(sym)
-    Next
-
-Catch
-    If DoTrace Then Error "(Trace "; Now; ") SweepStaleScriptSubs :"; Error.text
 
 End
 
@@ -1668,6 +1650,7 @@ Private Sub RecordScriptConst(sDecl As String)
         If ConstName(sOld) = sName Then Return
     Next
     ScriptConstTable.Add(sDecl)
+    SharedMem.AddPrivate("gssconst." & ScriptSubPrefix)
     Try SharedMem["gssconst." & ScriptSubPrefix] = ScriptConstTable.Join("\n")   ' a script sub run by gsh -r (a pipe) needs them too
 
 End
@@ -2040,13 +2023,12 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
 
         Program = ProgPart1 & Program
         ' a background program has its own file: the next line wrote the shared one before gbs3 had read it,
-        ' and the job ran that line instead. The job deletes its file once it runs, gbs3 has read it by then.
+        ' and the job ran that line instead. gsh deletes it once ScripterExecute has compiled it, gbr3 does not
+        ' read it, so its path (with this gsh's pid) is not in the program and the program can be cached.
         Dim sScriptFile As String
-        Dim sKillScript As String = ""
         If NoWait Then
             Inc BgScriptCount
             sScriptFile = Temp("gsh_bg" & BgScriptCount)          ' the work file ScripterExecute writes for this name
-            sKillScript = "Try Kill " & Quote(sScriptFile) & "\n"
         Else
             sScriptFile = Temp("gsh_") & ".gsh"
         Endif
@@ -2061,16 +2043,16 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         ' signal 13 (SIGPIPE) is ignored: writing into a pipe command that has already exited
         ' (echo x | true) then gives an error the generated Try catches, instead of killing the program
         If bSingleUse Then
-            Program &= "Public Sub Main()\n" & sKillScript & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.Begin(" & BlockSize & ")\nwith Sharedmem\n"
+            Program &= "Public Sub Main()\n" & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.Begin(" & BlockSize & ")\nwith Sharedmem\n"
         Else
-            Program &= "Public Sub Main()\n" & sKillScript & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.BeginNamed(\"" & DefaultSharedMem & "\"," & BlockSize & ")\nwith Sharedmem\n"
+            Program &= "Public Sub Main()\n" & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.BeginNamed(\"" & DefaultSharedMem & "\"," & BlockSize & ")\nwith Sharedmem\n"
         Endif
         Program &= ExecBuffer
         ' temp remove quit with value, it really needs it though
         Program &= "end with\nSharedMem.end()\n'error \"end of script\";;process.lastvalue\nsignal[2].reset\n"
             "quit process.lastvalue\nCatch\n"
         "Error \"Gsh error in script:\" & quote(error.text);;\"Where :\";error.where\n" &
-            IIf(NoWait, "", "Try SharedMem[\"" & ScriptErrorKey() & "\"] = True\n") &      ' tell this gsh the program failed
+            IIf(NoWait, "", "Try SharedMem[\"gsherr.\" & Env[\"GSH_PID\"]] = True\n") &      ' tell this gsh the program failed, see ScriptErrorKey
             "quit 2\nend\n"
         'SharedMem["execprog"] = ExecBuffer
         If Not CompileOnly Then
@@ -2113,6 +2095,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
             ' gsh -> gbr3 -> command, no gbs3. Its own name keeps its archive apart from the next line's.
             Flush
             Dim vJob As Variant = ScripterExecute(File.Name(ScriptName), program, [], cmdLineParameters, True)
+            Try Kill ScriptName                                     ' compiled by now, the job does not need it
             If TypeOf(vJob) <> gb.Object Or If Not (vJob Is Process) Then
                 ReportCompileErrors(program)                       ' a compile error, reported like a foreground line
                 If Not ScriptErrorFound Then
@@ -3238,6 +3221,10 @@ StartAgain:
                             If autocompile And If ScriptSubPrefix <> "" And If BlockLevel = 0 Then
                                 Dim sOrigName As String = Lower(InBufParse[parsepos + 1])
                                 Dim sUniqueName As String = ScriptSubPrefix & sOrigName
+                                SharedMem.AddPrivate("sub." & sUniqueName)
+                                ' the name repeats in every run, a copy left by an earlier run of this script in this
+                                ' gsh tree (stopped before it ended) is replaced. Twice in one run is still an error.
+                                If Not ScriptSubMap.Exist(sOrigName) And If SharedMem.Exist("sub." & sUniqueName) Then Try SharedMem.Free("sub." & sUniqueName)
                                 ExecBuffer = RegExp.Replace(ExecBuffer, "(^|\\s)(SUB|FUNCTION|PROCEDURE)\\s+" & InBufParse[parsepos + 1] & "\\b", "&1&2 " & sUniqueName, RegExp.Caseless)
                                 ScriptSubMap[sOrigName] = sUniqueName
                                 InBufParse[parsepos + 1] = sUniqueName
