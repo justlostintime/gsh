@@ -106,7 +106,7 @@ Gambas3 version 3.22 or greater
 **westwood-gb-scripter** 3.22 library included in the gsh packages and the AppImage.
 
 The libraries are also packaged on their own in the [PPA](https://github.com/justlostintime/ppa) for every distribution:
-westwood-sharedmem 3.24.26, westwood-gb-scripter 3.22.4 and westwood-shmmem 2.4.1.
+westwood-sharedmem 3.24.26, westwood-gb-scripter 3.22.5 and westwood-shmmem 2.4.1.
 gsh does not need them installed separately, and they can not be installed next to the gsh package: both contain the same files in /usr/lib/gambas3/westwood.
 
 Optionally the fortune app can be installed as the onstart() default
