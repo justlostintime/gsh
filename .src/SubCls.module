@@ -29,6 +29,92 @@ Public Sub _init()
 
 End
 
+'' The cache of compiled subs and classes: $XDG_CACHE_HOME/gambas3/gsh or ~/.cache/gambas3/gsh,
+'' next to gb.scripter's cache of compiled programs and gb.jit's cache
+Private Sub CacheDir() As String
+
+    Dim sDir As String = Env["XDG_CACHE_HOME"]
+
+    If Not sDir Then sDir = User.Home &/ ".cache"
+    Return sDir &/ "gambas3/gsh"
+
+End
+
+'' Where the archive of the component project in sPath is cached: <cache>/<md5>/<name>.gambas. The md5 covers
+'' everything that is compiled, the .project (components, libraries) and every source file, and the Gambas
+'' version, so a changed sub, class or library list, or a new Gambas, is compiled again. The archive keeps
+'' the component's name, Class.Load finds the class by it. "" when the project can not be read.
+Private Sub CacheEntry(sPath As String, sName As String) As String
+
+    Dim sKey As String = System.FullVersion & "\n" & File.Load(sPath &/ ".project")
+    Dim aFiles As String[] = Dir(sPath &/ ".src", "*", gb.File).Sort()
+
+    For Each sFile As String In aFiles
+        sKey &= "\n--- " & sFile & "\n" & File.Load(sPath &/ ".src" &/ sFile)
+    Next
+    Return CacheDir() &/ LCase(Hash.Md5(sKey)) &/ sName & ".gambas"
+
+Catch
+    Return ""
+
+End
+
+'' Put a new archive in the cache. Copied under a name of this process, then renamed in one step,
+'' so several gsh compiling at the same time never load a half written archive
+Private Sub StoreArchive(sArchive As String, sEntry As String)
+
+    Dim sTemp As String = File.Dir(sEntry) &/ ".tmp." & CStr(Application.Id)
+
+    Try Shell.MkDir(File.Dir(sEntry))
+    Try Kill sTemp
+    Try Copy sArchive To sTemp
+    If Not Error Then Try Move sTemp Kill sEntry
+    If Error Then Try Kill sTemp
+    PruneCache()
+
+End
+
+'' Remove cached subs and classes not used for 30 days, at most once a day (.pruned holds the date of the last
+'' run). Last use is the newer of the archive's access and modification dates, Component.Load reads it.
+'' Temporary copies older than a day were left by a gsh killed while storing one. A folder that holds nothing
+'' recent and is older than a day is removed; a new one may be in use by another gsh.
+Private Sub PruneCache()
+
+    Dim sCache As String = CacheDir()
+    Dim sMark As String = sCache &/ ".pruned"
+    Dim dLimit As Date = DateAdd(Now, gb.Day, -30)
+    Dim dDay As Date = DateAdd(Now, gb.Day, -1)
+    Dim sDir, sFile, sHashDir As String
+    Dim hStat As Stat
+    Dim bKeep As Boolean
+
+    If Exist(sMark) And If Stat(sMark).LastModified > dDay Then Return
+    Try File.Save(sMark, "")
+
+    For Each sDir In Dir(sCache, "*", gb.Directory)
+        sHashDir = sCache &/ sDir
+        If Stat(sHashDir).LastModified >= dDay Then Continue
+        bKeep = False
+        For Each sFile In Dir(sHashDir)
+            hStat = Stat(sHashDir &/ sFile)
+            If sFile Begins ".tmp." Then
+                If hStat.LastModified >= dDay Then bKeep = True
+            Else If Max(hStat.LastAccess, hStat.LastModified) >= dLimit Then
+                bKeep = True
+            Endif
+        Next
+        If bKeep Then Continue
+        For Each sFile In Dir(sHashDir)
+            Try Kill sHashDir &/ sFile
+        Next
+        Try Rmdir sHashDir
+    Next
+
+Catch
+    If gsh.DoTrace Then Error "(Trace "; Now; ") SubCls.PruneCache :"; Error.Text
+
+End
+
 Public Sub free()
 
     For Each ob As Variant In SubsAndClasses
@@ -163,16 +249,24 @@ Public Function CompileIt(sname As String, SourceFile As String, Optional Compil
 
     If Exist($sPluginPath &/ sName & ".gambas") Then Kill $sPluginPath &/ sName & ".gambas"
 
+    ' A sub or class compiled before, in this or an earlier session, is loaded from the cache
+    ' without running gbc3 and gba3, see CacheEntry
+    Dim sCached As String = ""
+    If Not ExecuteProject Then sCached = CacheEntry(sPath, sName)
+    Dim bCached As Boolean = sCached <> "" And Exist(sCached)
+
     ' Compile, archive, load and finally get the plugin class
     ' No -b (forced bytecode version): plugins are compiled and loaded on this machine, so the
     ' local compiler default always matches the runtime. Forcing old bytecode (-b 3.18) made
     ' JIT (Fast) subs crash with "Stack mismatch in JIT function" on newer runtimes.
-    Dim scmd As String = "gbc3 -a  " & sPath & " 2>&1"
-    Shell scmd To sRes ' include the -g flag to have Debug enabled
-    If Process.LastValue Then
-        'Error "Compile error sPath=[" & sPath & "]"
-        'Error.Raise(Subst$(("Compiler error:{\n&1\n}"), sRes))
-        Error.Raise(sRes)
+    If Not bCached Then
+        Dim scmd As String = "gbc3 -a  " & sPath & " 2>&1"
+        Shell scmd To sRes ' include the -g flag to have Debug enabled
+        If Process.LastValue Then
+            'Error "Compile error sPath=[" & sPath & "]"
+            'Error.Raise(Subst$(("Compiler error:{\n&1\n}"), sRes))
+            Error.Raise(sRes)
+        Endif
     Endif
 
     If ExecuteProject Then
@@ -181,10 +275,15 @@ Public Function CompileIt(sname As String, SourceFile As String, Optional Compil
 
     Else
 
-        sArchive = $sPluginPath &/ sName & ".gambas"
+        If bCached Then
+            sArchive = sCached
+        Else
+            sArchive = $sPluginPath &/ sName & ".gambas"
 
-        Shell Subst$("gba3 &1 -o &2 2>&&1", sPath, sArchive) To sRes
-        If Process.LastValue Then Error.Raise(Subst$(("Archiver error:\n&1"), sRes))
+            Shell Subst$("gba3 &1 -o &2 2>&&1", sPath, sArchive) To sRes
+            If Process.LastValue Then Error.Raise(Subst$(("Archiver error:\n&1"), sRes))
+            If sCached Then StoreArchive(sArchive, sCached)
+        Endif
 
         If Not CompileOnly Then
             Component.Load(sArchive)
