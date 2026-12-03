@@ -106,7 +106,7 @@ Gambas3 version 3.22 or greater
 **westwood-gb-scripter** 3.22 library included in the gsh packages and the AppImage.
 
 The libraries are also packaged on their own in the [PPA](https://github.com/justlostintime/ppa) for every distribution:
-westwood-sharedmem 3.24.26, westwood-gb-scripter 3.22.3 and westwood-shmmem 2.4.1.
+westwood-sharedmem 3.24.26, westwood-gb-scripter 3.22.4 and westwood-shmmem 2.4.1.
 gsh does not need them installed separately, and they can not be installed next to the gsh package: both contain the same files in /usr/lib/gambas3/westwood.
 
 Optionally the fortune app can be installed as the onstart() default
@@ -162,13 +162,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu11_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu11_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu12_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu12_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-11_all.deb
-sudo apt install ./gsh_1.8.5-11_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-12_all.deb
+sudo apt install ./gsh_1.8.5-12_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -1389,6 +1389,26 @@ The gsh.image file is created or updated whenever the gsh shell exits.
 
 The gsh.image and \~/vars directory will be created if they do not exist
 upon first startup of **gsh**.
+
+### Compiled programs are cached
+
+Each Gambas line, block and script gsh runs is compiled into a small
+program by the gb.scripter library. The compiled programs are kept in
+\~/.cache/gambas3/gb.scripter (\$XDG_CACHE_HOME/gambas3/gb.scripter when
+XDG_CACHE_HOME is set), so a line run again, in the same session or a later
+one, is not compiled again, and the programs gsh runs at startup are reused
+too. A program is compiled again when its text, a file it includes or the
+Gambas version changes.
+
+Programs not used for 30 days are removed, at most once a day. The folder can
+be deleted at any time; it is filled again as programs run. Several gsh
+sessions can use it at the same time.
+
+The programs gsh generates find their gsh through the environment variable
+GSH_PID, which holds the process id of the gsh that started them, so their
+text, and the cached program, is the same in every session. Subs defined in a
+script file get names made from the script's name and path, the same in every
+run, and each gsh session keeps its own copy of them.
 
 ### profile.gsh contains system wide definitions
 
