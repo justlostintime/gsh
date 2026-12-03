@@ -685,7 +685,7 @@ Private Sub EditWindow(sName As String, vValue As Variant, bNew As Boolean)
   $hEdValue = New TextArea($hEdForm)
   $hEdValue.Expand = True
   $hEdValue.Font = Font["Monospace"]
-  $hEdValue.Text = If(bNew, "", ValueText(vValue, sType))
+  If Not bNew Then $hEdValue.Text = ValueText(vValue, sType)   ' not If(): it evaluates both values
 
   $hEdError = New Label($hEdForm)
   $hEdError.Height = 22
@@ -1266,7 +1266,11 @@ Private Sub Detail(vValue As Variant) As String
       Endif
       If vValue Is Array Then
         For Each vItem In vValue
-          aLines.Add("[" & CStr(iIndex) & "] " & If(TypeOf(vItem) = gb.String, vItem, Preview(vItem)))
+          If TypeOf(vItem) = gb.String Then
+            aLines.Add("[" & CStr(iIndex) & "] " & vItem)
+          Else
+            aLines.Add("[" & CStr(iIndex) & "] " & Preview(vItem))
+          Endif
           Inc iIndex
         Next
         Return aLines.Join("\n")
