@@ -1,0 +1,462 @@
+#!/usr/bin/env -S gsh -u --
+' donut_gui: the spinning, colour shifting donut of the donut sub, drawn in a window instead of the terminal
+' Original Donut program by Andy Sloane
+' https://www.a1k0n.net/2011/07/20/donut-math.html
+'
+' Usage:  donut_gui [scale]     scale: screen pixels per drawn pixel, 1 to 8, default 2
+'
+' The donut is drawn into an image as single pixels with a depth buffer, lit smoothly instead of with
+' characters, and the image is stretched to the window, so it follows the window size. Keys: + and - change
+' the scale (1 is sharpest and slowest), Space pauses, Escape or Q closes the window. Ctrl-C in the terminal
+' or a kill closes it too. The title shows the frame time and the frames per second.
+' Needs the gb.gui component and a Qt or GTK desktop.
+
+Use "gb.gui", "gb.signal"
+
+Fast Unsafe
+
+Extern memcpy(Dest As Pointer, Src As Pointer, Count As Long) As Pointer In "libc:6"
+
+' ---- Settings ----
+' Sample spacing is worked out from the image size so neighbouring samples land at most CellStep pixels
+' apart: no gaps, and no more points than the image can show. Raise it for speed, lower for density.
+Private Const CellStep As Float = 1.0
+Private Const SpinA As Float = 2.1                      ' rotation speeds in radians per second
+Private Const SpinB As Float = 0.9
+Private Const HueSpeed As Float = 20.0                  ' degrees per second the hue drifts round the wheel
+Private Const HueSpread As Float = 50.0                 ' degrees from the darkest to the brightest shade
+Private Const R1 As Float = 1.0                         ' tube radius
+Private Const R2 As Float = 2.0                         ' distance from the centre to the tube
+Private Const K2 As Float = 5.0                         ' distance from the viewer
+Private Const Shades As Integer = 256                   ' colours in the palette, made again each frame
+Private Const HoleDepth As Float = 1.15                 ' a pixel this much farther than both neighbours is a hole
+Private Const EdgeDepth As Float = 1.15                 ' a depth jump this big against a neighbour is the outline
+Private Const Background As Integer = &HFF000000        ' raw pixel, opaque black in both byte orders
+
+Private $hWin As Window
+Private $hArea As DrawingArea
+Private $hTimer As Timer
+Private $hImage As Image
+
+Private $iScale As Integer = 2
+Private $bPaused As Boolean
+Private $fStart As Float
+Private $fPausedAt As Float
+Private $fRateStart As Float
+Private $iFrames As Integer
+Private $fFrameRate As Float
+
+' Image and buffers, rebuilt when the window or the scale changes
+Private $iW As Integer
+Private $iH As Integer
+Private $fK1 As Float
+Private $aPix As Integer[]                              ' ARGB, one per pixel, copied into $hImage
+Private $aZ As Float[]                                  ' 1/z of the nearest point at each pixel
+Private $aOut As Integer[]                              ' $aPix with the outline smoothed
+Private $aPalette As New Integer[Shades]
+Private $bRGBA As Boolean                               ' the image stores red first (GTK), else blue first (Qt)
+
+' Sin/Cos tables
+Private $nTheta As Integer
+Private $nPhi As Integer
+Private $cosT As Float[]
+Private $sinT As Float[]
+Private $cosP As Float[]
+Private $sinP As Float[]
+Private $rotX As Float[]
+Private $rotY As Float[]
+Private $rotZ As Float[]
+
+Public Sub Main()
+
+  If Args.Count > 1 Then
+    Try $iScale = CInt(Args[1])
+    If Error Or If $iScale < 1 Or If $iScale > 8 Then
+      Error "donut_gui: the scale is a whole number from 1 to 8"
+      Quit 1
+    Endif
+  Endif
+
+  $hWin = New Window As "Win"
+  $hWin.Text = "donut_gui"
+  $hWin.Background = Color.Black
+  $hWin.Arrangement = Arrange.Fill
+  $hWin.Resize(640, 640)
+
+  $hArea = New DrawingArea($hWin) As "Area"
+  $hArea.Background = Color.Black
+  $hArea.Focus = True
+
+  $hWin.Show()
+  $hArea.SetFocus()
+
+  $fStart = Timer
+  $fRateStart = $fStart
+
+  $hTimer = New Timer As "Ticker"
+  $hTimer.Delay = 5
+  $hTimer.Start()
+
+  Signal[Signal.SIGINT].Catch                           ' Ctrl-C in the terminal, kill: closed like the window
+  Signal[Signal.SIGTERM].Catch
+  Signal[Signal.SIGHUP].Catch
+  ' Main returns, the window keeps the program running until it is closed
+
+End
+
+Public Sub Application_Signal(iSignal As Integer)
+
+  If $hWin Then $hWin.Close()
+
+End
+
+Public Sub Win_Close()
+
+  $hTimer.Stop()
+  Quit 0                                                ' the caught signals keep the event loop running
+
+End
+
+Public Sub Area_KeyPress()
+
+  Select Case Key.Code
+    Case Key.Escape, Asc("q"), Asc("Q")
+      $hWin.Close()
+    Case Asc("+"), Asc("="), Key.Up
+      If $iScale > 1 Then Dec $iScale
+    Case Asc("-"), Asc("_"), Key.Down
+      If $iScale < 8 Then Inc $iScale
+    Case Key.Space
+      If $bPaused Then
+        $fStart += Timer - $fPausedAt                   ' carry on from the same angle
+        $hTimer.Start()
+      Else
+        $fPausedAt = Timer
+        $hTimer.Stop()
+      Endif
+      $bPaused = Not $bPaused
+      ShowTitle(0)
+  End Select
+
+End
+
+Public Sub Ticker_Timer()
+
+  Dim fFrameStart As Float = Timer
+  Dim fElapsed As Float
+
+  Render(fFrameStart - $fStart)
+  $hArea.Refresh()
+
+  Inc $iFrames
+  fElapsed = Timer - $fRateStart
+  If fElapsed >= 1.0 Then
+    $fFrameRate = $iFrames / fElapsed
+    $iFrames = 0
+    $fRateStart = Timer
+    ShowTitle(Timer - fFrameStart)
+  Endif
+
+End
+
+Public Sub Area_Draw()
+
+  If Not $hImage Then Return
+  If $iScale = 1 Then
+    Paint.DrawImage($hImage, 0, 0)
+  Else
+    ' Stretch smooths (bilinear); Paint.DrawImage with a size would show the pixels as blocks
+    Paint.DrawImage($hImage.Stretch($hArea.Width, $hArea.Height), 0, 0)
+  Endif
+
+End
+
+Private Sub ShowTitle(fFrameTime As Float)
+
+  If $bPaused Then
+    $hWin.Text = "donut_gui  paused  (Space to go on)"
+  Else
+    $hWin.Text = "donut_gui  " & Format(fFrameTime * 1000, "0.0") & " ms  " & Format($fFrameRate, "0.0") & " fps  scale " & $iScale & "  (+ - Space Esc)"
+  Endif
+
+End
+
+'' The image follows the window size divided by the scale; the tables follow the image size
+Private Sub CheckSize()
+
+  Dim iW, iH, i As Integer
+  Dim fCellsPerUnit, fStep As Float
+
+  iW = Max(16, $hArea.Width \ $iScale)
+  iH = Max(16, $hArea.Height \ $iScale)
+  If iW = $iW And If iH = $iH Then Return
+
+  $iW = iW
+  $iH = iH
+  $hImage = New Image($iW, $iH, Color.Black)
+  $bRGBA = $hImage.Format Begins "RGB"
+  $aPix = New Integer[$iW * $iH]
+  $aZ = New Float[$iW * $iH]
+  $aOut = New Integer[$iW * $iH]
+
+  ' The donut fills about 3/4 of the smaller side
+  $fK1 = Min($iW, $iH) * K2 * 3.0 / (8.0 * (R1 + R2))
+
+  ' Worst case magnification is at the nearest point, z = K2 - R1 - R2, which is also where the
+  ' phi circle is largest (radius R1 + R2)
+  fCellsPerUnit = $fK1 / (K2 - R1 - R2)
+  $nTheta = Max(12, CInt(Ceil(2 * Pi * R1 * fCellsPerUnit / CellStep)))
+  $nPhi = Max(24, CInt(Ceil(2 * Pi * (R1 + R2) * fCellsPerUnit / CellStep)))
+
+  $cosT = New Float[$nTheta]
+  $sinT = New Float[$nTheta]
+  fStep = 2 * Pi / $nTheta
+  For i = 0 To $nTheta - 1
+    $cosT[i] = Cos(i * fStep)
+    $sinT[i] = Sin(i * fStep)
+  Next
+  $cosP = New Float[$nPhi]
+  $sinP = New Float[$nPhi]
+  fStep = 2 * Pi / $nPhi
+  For i = 0 To $nPhi - 1
+    $cosP[i] = Cos(i * fStep)
+    $sinP[i] = Sin(i * fStep)
+  Next
+  $rotX = New Float[$nPhi]
+  $rotY = New Float[$nPhi]
+  $rotZ = New Float[$nPhi]
+
+End
+
+'' One colour per light level: dim ones dark and saturated, bright ones light and pale, hue drifting with time
+Private Sub MakePalette(fNow As Float)
+
+  Dim i As Integer
+  Dim f, hh, ss, vv, cc, xx, mm, rr, gg, bb As Float
+
+  For i = 0 To Shades - 1
+    f = i / (Shades - 1)
+    hh = HueSpeed * fNow + f * HueSpread
+    hh = hh - Int(hh / 360.0) * 360.0
+    ss = 1.0 - 0.6 * f * f
+    vv = 0.15 + 0.85 * f
+    cc = vv * ss
+    xx = cc * (1 - Abs((hh / 60.0) - Int(hh / 120.0) * 2 - 1))
+    mm = vv - cc
+    If hh < 60 Then
+      rr = cc
+      gg = xx
+      bb = 0
+    Else If hh < 120 Then
+      rr = xx
+      gg = cc
+      bb = 0
+    Else If hh < 180 Then
+      rr = 0
+      gg = cc
+      bb = xx
+    Else If hh < 240 Then
+      rr = 0
+      gg = xx
+      bb = cc
+    Else If hh < 300 Then
+      rr = xx
+      gg = 0
+      bb = cc
+    Else
+      rr = cc
+      gg = 0
+      bb = xx
+    Endif
+    ' raw pixels as the image stores them, alpha FF is opaque: Qt is B G R A in memory, GTK R G B A
+    If $bRGBA Then Swap rr, bb
+    $aPalette[i] = &HFF000000 Or Lsl(CInt((rr + mm) * 255), 16) Or Lsl(CInt((gg + mm) * 255), 8) Or CInt((bb + mm) * 255)
+  Next
+
+End
+
+'' Draw the donut at time fNow into $aPix and copy it into $hImage
+'' The arrays are copied into local variables first: the JIT reads those about twice as fast as class variables
+Private Sub Render(fNow As Float)
+
+  Dim a, b, cosA, sinA, cosB, sinB, sAsB, sAcB, cAsB, cAcB As Float
+  Dim costheta, sintheta, circlex, circley, Lc, Lcos, Lsin, cyx, cyy, cyz, snx, sny, snz As Float
+  Dim L, x, y, z, ooz, k1ooz, halfW, halfH, fShade, K1 As Float
+  Dim t, p, k, nP, pFix, pStep, xp, yp, idx, maxX, maxY, iW, iShade, nPhi As Integer
+  Dim aPix, aPalette, aOut As Integer[]
+  Dim n, c, sr, sg, sb As Integer
+  Dim zt, zl, zc As Float
+  Dim aZ, cosP, sinP, rotX, rotY, rotZ As Float[]
+
+  CheckSize()
+  MakePalette(fNow)
+
+  aPix = $aPix
+  aPalette = $aPalette
+  aZ = $aZ
+  cosP = $cosP
+  sinP = $sinP
+  rotX = $rotX
+  rotY = $rotY
+  rotZ = $rotZ
+  nPhi = $nPhi
+  K1 = $fK1
+
+  iW = $iW
+  maxX = $iW - 1
+  maxY = $iH - 1
+  halfW = $iW / 2.0
+  halfH = $iH / 2.0
+  fShade = (Shades - 1) / Sqr(2)                        ' L runs up to sqrt(2)
+
+  a = SpinA * fNow
+  b = SpinB * fNow
+  cosA = Cos(a)
+  sinA = Sin(a)
+  cosB = Cos(b)
+  sinB = Sin(b)
+  sAsB = sinA * sinB
+  sAcB = sinA * cosB
+  cAsB = cosA * sinB
+  cAcB = cosA * cosB
+
+  aPix.Fill(Background)
+  aZ.Fill(0)
+
+  ' Rotation terms that depend only on phi (and this frame's A, B)
+  For p = 0 To nPhi - 1
+    rotX[p] = cosB * cosP[p] + sAsB * sinP[p]
+    rotY[p] = sinB * cosP[p] - sAcB * sinP[p]
+    rotZ[p] = cosA * sinP[p]
+  Next
+
+  For t = 0 To $nTheta - 1
+    costheta = $cosT[t]
+    sintheta = $sinT[t]
+    circlex = R2 + R1 * costheta
+    circley = R1 * sintheta
+
+    ' Luminance, factored so only two multiplies remain per phi:
+    ' L = cosphi*costheta*sinB - sinphi*costheta*(cosA + sinA*cosB) + sintheta*(cosA*cosB - sinA)
+    Lcos = costheta * sinB
+    Lsin = costheta * (cosA + sAcB)
+    Lc = sintheta * (cAcB - sinA)
+
+    ' circley terms of x, y and z are constant for this theta
+    cyx = circley * cAsB
+    cyy = circley * cAcB
+    cyz = K2 + circley * sinA
+
+    ' The same for the surface normal, which is the point with circlex, circley replaced by cos, sin theta
+    snx = sintheta * cAsB
+    sny = sintheta * cAcB
+    snz = sintheta * sinA
+
+    ' The phi circle of this theta has radius circlex, smaller on the inside of the ring: it needs
+    ' fewer samples. Step through the phi tables in 16.16 fixed point.
+    nP = Max(24, CInt(Ceil(nPhi * circlex / (R1 + R2))))
+    pStep = CInt(nPhi * 65536.0 / nP)
+    pFix = 0
+
+    For k = 0 To nP - 1
+      p = Shr(pFix, 16)
+      pFix += pStep
+
+      x = circlex * rotX[p] - cyx
+      y = circlex * rotY[p] + cyy
+      z = cyz + circlex * rotZ[p]
+
+      ' Back faces: the normal points away from the viewer at the origin. A torus is closed, so a back
+      ' face is always hidden behind a front one; skip it before the divide and the depth test.
+      If x * (costheta * rotX[p] - snx) + y * (costheta * rotY[p] + sny) + z * (costheta * rotZ[p] + snz) >= 0 Then Continue
+
+      ooz = 1.0 / z
+      k1ooz = K1 * ooz
+
+      ' y is negated because y goes up in 3D space but down on the screen
+      xp = CInt(halfW + k1ooz * x)
+      yp = CInt(halfH - k1ooz * y)
+
+      ' Skip points off the image (Unsafe: no array bounds checking here)
+      If xp < 0 Or If xp > maxX Or If yp < 0 Or If yp > maxY Then Continue
+
+      idx = yp * iW + xp
+      If ooz > aZ[idx] Then
+        aZ[idx] = ooz
+        ' Surfaces facing away from the light are drawn in the darkest shade, not left out:
+        ' unlike the text donut a pixel has no blank character to fall back on
+        L = cosP[p] * Lcos - sinP[p] * Lsin + Lc
+        If L <= 0 Then
+          iShade = 0
+        Else
+          iShade = CInt(L * fShade)
+          If iShade >= Shades Then iShade = Shades - 1
+        Endif
+        aPix[idx] = aPalette[iShade]
+      Endif
+    Next
+  Next
+
+  ' Holes: samples are spaced so a pixel is missed now and then where the surface is nearest, mostly where
+  ' the sample grid runs diagonally across the pixels. A missed pixel shows the background or a farther part
+  ' of the donut, so it is found with the depth buffer: both neighbours, across, down or diagonally, are
+  ' clearly nearer. It takes a neighbour's colour and depth: far cheaper than more samples.
+  For yp = 1 To maxY - 1
+    idx = yp * iW
+    For xp = 1 To maxX - 1
+      Inc idx
+      zt = aZ[idx] * HoleDepth
+      If aZ[idx - 1] > zt And If aZ[idx + 1] > zt Then
+        n = idx - 1
+      Else If aZ[idx - iW] > zt And If aZ[idx + iW] > zt Then
+        n = idx - iW
+      Else If aZ[idx - iW - 1] > zt And If aZ[idx + iW + 1] > zt Then
+        n = idx - iW - 1
+      Else If aZ[idx - iW + 1] > zt And If aZ[idx + iW - 1] > zt Then
+        n = idx - iW + 1
+      Else
+        Continue
+      Endif
+      aPix[idx] = aPix[n]
+      aZ[idx] = aZ[n]
+    Next
+  Next
+
+  ' Outline: where the depth jumps against a neighbour (donut against background, or the near side of the
+  ' ring over the far side) the pixel gets the average of its 3x3 neighbourhood, which takes the stairs off
+  ' the edges. Only those pixels are touched, the rest is copied as it is.
+  aOut = $aOut
+  memcpy(aOut.Data, aPix.Data, CLong(iW) * $iH * 4)
+  For yp = 1 To maxY - 1
+    idx = yp * iW
+    For xp = 1 To maxX - 1
+      Inc idx
+      zc = aZ[idx]
+      zt = zc * EdgeDepth
+      zl = zc / EdgeDepth
+      If aZ[idx - 1] > zt Or If aZ[idx - 1] < zl Or If aZ[idx + 1] > zt Or If aZ[idx + 1] < zl Or If aZ[idx - iW] > zt Or If aZ[idx - iW] < zl Or If aZ[idx + iW] > zt Or If aZ[idx + iW] < zl Then
+        sr = 0
+        sg = 0
+        sb = 0
+        For n = idx - iW - 1 To idx + iW - 1 Step iW
+          c = aPix[n]
+          sr += c And &HFF
+          sg += Shr(c, 8) And &HFF
+          sb += Shr(c, 16) And &HFF
+          c = aPix[n + 1]
+          sr += c And &HFF
+          sg += Shr(c, 8) And &HFF
+          sb += Shr(c, 16) And &HFF
+          c = aPix[n + 2]
+          sr += c And &HFF
+          sg += Shr(c, 8) And &HFF
+          sb += Shr(c, 16) And &HFF
+        Next
+        aOut[idx] = &HFF000000 Or Lsl(sb \ 9, 16) Or Lsl(sg \ 9, 8) Or (sr \ 9)
+      Endif
+    Next
+  Next
+
+  memcpy($hImage.Data, aOut.Data, CLong($iW) * $iH * 4)
+
+End

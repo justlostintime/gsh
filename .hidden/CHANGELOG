@@ -1,3 +1,6 @@
+* Mon Dec 07 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- donut_gui script: the spinning, colour shifting donut drawn in a window instead of the terminal, pixels with smooth lighting, a depth buffer that fills missed pixels and smooths the outline, and a smooth stretch to the window size; donut_gui [scale], scale 1 to 8 screen pixels a drawn pixel, default 2; + and - change it, Space pauses, Escape or Q closes, Ctrl-C or a kill closes it too; needs gb.gui and a Qt or GTK desktop
+
 * Thu Dec 03 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 12 (1.8.5-12, 1.8.5-0ubuntu12): compiled programs are reused across sessions: westwood-gb-scripter 3.22.5 caches them in ~/.cache/gambas3/gb.scripter and removes those not used for 30 days, so lines, scripts and the programs gsh runs at startup are compiled once; several gsh can share the cache; compiled subs and classes are cached the same way in ~/.cache/gambas3/gsh; 3.22.5 compiles faster, it no longer starts rm; generated programs no longer contain the gsh pid, they read $GSH_PID; subs of a script file are named from the script name and path and are private to each gsh session; varwatch_gui no longer evaluates both values of If() when adding a variable or showing an array; the manual documents the cache
 
