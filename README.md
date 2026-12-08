@@ -67,3 +67,12 @@ same library files as the separate westwood-* packages in the PPA: install gsh o
 
 ### What's New
 [What's new with this release](https://github.com/justlostintime/GambasShell/wiki/What's-New)
+
+## License
+
+Copyright (C) Brian G
+
+gsh is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation, either version 2 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU General Public License](LICENSE).
