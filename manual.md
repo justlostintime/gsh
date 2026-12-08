@@ -534,7 +534,7 @@ A simpler way without lambda expressions would be:
 Gambas variable are not accessible outside of a block. The above lambda
 function or do ..done may also be expressed using global variables as follows. But
 remember that global variables are just that, available to every copy of
-gsh running for the current user upon creation unless gsh is started with the -S or --Single option.
+gsh running for the current user upon creation unless gsh is started with the -S or --single option.
 
 ```
   $a = "Hello World"
@@ -644,7 +644,13 @@ block.
   -s --shmname The name of the in memory database to use.
        Defaults to username. Two in-memory files are created, data segment and
        Index/Collection segment
-  -S --single Do Not Use Shared Memory, Only Shared with tasks/threads.
+  -S --single A private copy of the in memory database. gsh makes a segment of
+       its own, <user>gsh-S-<pid>, loads the image into it (gsh.image, or the one
+       given with -I) and never saves it. The lines, blocks, subs in pipes and
+       runvar of this gsh all use it, other gsh sessions do not see it. It is
+       removed when gsh ends; one left by a gsh that crashed is removed by the
+       next gsh -S. A script compiled in a -S gsh gets private memory of its own
+       each time it runs, with a copy of the image, never saved.
   -t --trace <level> Turns on tracing at this level: 0 = off, 1 = user,
        3 = -r and -f, 4 = all, 20 = also saves each program run to
        ~/vars/ExecProg.gbs.

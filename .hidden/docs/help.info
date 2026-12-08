@@ -49,7 +49,8 @@
             The exceptions are $pwd, which is the PWD environment variable of each process,
             and $path with any variable given to setsync, which are private to each session.
 
-            This can be overridden by the -S --single option, making the instance private.
+            This can be overridden by the -S --single option, making the instance private: a copy of the image
+            in a segment of its own, never saved.
 
             It is possible to have a single database shared by any combination of users through the command line
             parameters, or to have each gsh instance use a private in memory database, shared only by its tasks.
@@ -105,8 +106,10 @@
                              defaults to username.
                              Two in memory files are created, data segment
                              and collection segment
-            -S --single      Use a private in memory database and share
-                             only with tasks
+            -S --single      Use a private copy of the in memory database,
+                             <user>gsh-S-<pid>, loaded from the image and
+                             never saved, shared only with the lines, subs
+                             and programs this gsh runs; removed at exit
             -t --trace <level>  Turn on tracing at this level, 0 = off, 1 = user,
                              3 = -r and -f, 4 = all, 20 = also save each
                              program run to ~/vars/ExecProg.gbs

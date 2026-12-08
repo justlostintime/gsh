@@ -1,0 +1,19 @@
+/home/brian/vars/zqsimg.image
+segment is private:	True
+image variable:	from the image
+line reads back:	5
+after a block:	8
+zqshow sees:	hello
+expression call:	hello
+ZQSHOW SEES:	HELLO
+runvar sees	hello
+-- the compiled script, twice
+compiled, a variable of an earlier run:	False
+compiled reads back:	inside
+compiled image variable:	from the image
+compiled, a variable of an earlier run:	False
+-- after
+0
+0
+image unchanged
+normal segment has zqs:	False

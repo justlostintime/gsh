@@ -100,7 +100,7 @@ Public CompilerDirectiveTable As New String[]
 
 Public bCleanup As Boolean = False                           ' Cleanup any open Shared named database before starting
 Public bNoLoadImage As Boolean = False                                       ' Don't load the image file, already loaded by another task, from forked process
-Public bSingleUse As Boolean = False                      ' Do not used a names shared segment, private segment only
+Public bSingleUse As Boolean = False                      ' -S : a private segment, <user>gsh-S-<pid>, see SingleSegmentPrefix
 Public bDbaseServer As Boolean = False                 ' Run as a service
 Public bInteractive As Boolean = False                      ' Force the interface to be interactive
 Public bLogon As Boolean = False                               ' Force to act as logon shell
@@ -528,7 +528,7 @@ Public Sub ProcessOptions() As String[]
     bReadVersions = Args.Has("v", "versions", ("Display version number"))
     $iTraceset = Args.GetInteger("t", "trace", ("Turn on tracing Parms 0 = off, 1 = user, 3 = -r and -f , 4 = all, 20 = also save each program to ~/vars/ExecProg.gbs"), -1)
     sSharedMemoryName = Args.Get("s", "shmname", ("Shared Memory Name for application"))
-    bSingleUse = Args.Has("S", "single", ("Do not use shared memory"))
+    bSingleUse = Args.Has("S", "single", ("A private copy of the shared memory, loaded from the image, never saved"))
     bNoLoadImage = Args.Has("n", "noload", ("Do Not Load gsh Image - already loaded by another process"))
     sImageToUse = Args.Get("I", "image", ("Use this specific image when starting"))
     bInteractive = Args.Has("i", "interactive", ("Force Shell to be interactive"))
@@ -574,8 +574,11 @@ Public Sub ProcessOptions() As String[]
 
     If sSharedMemoryName <> "" Then
         DefaultSharedMem = sSharedMemoryName
+        ' a program started by a -S gsh (a sub in a pipe, runvar) gets -s with its private segment: it is -S too,
+        ' it joins the segment and never writes an image
+        If sSharedMemoryName Begins SingleSegmentPrefix() Then bSingleUse = True
         ' another shared memory has its own image, saving it to gsh.image replaced the user's normal image
-        If DefaultSharedMem <> User.Name & "gsh" Then DefaultImageName = sSharedMemoryName & ".image"
+        If DefaultSharedMem <> User.Name & "gsh" And If Not bSingleUse Then DefaultImageName = sSharedMemoryName & ".image"
     Endif
 
     If sImageToUse <> "" Then
@@ -973,26 +976,20 @@ Public Sub Main()
 
     If DoTrace Then Try gshlogging(User.home &/ "vars/gsh.log", Args.all.Join(" "))
 
-    If bSingleUse Then
-        SharedMem.CollectMemLen = CollectMemLen
-        SharedMem.Begin(BlockSize) ' preset this to be 4.5 meg of memory
-        'Debug "Opening in single use/user mode. Image will not be updated"
+    SharedMem.CollectMemLen = CollectMemLen
+    If bSingleUse And If DefaultSharedMem = User.Name & "gsh" Then         ' no -s : not a program of another -S gsh
+        ' -S : a segment of its own, <user>gsh-S-<pid>, that only this gsh and the programs it starts use: every
+        ' line, block and sub in a pipe runs as another process, unnamed memory did not reach them. It starts as a
+        ' copy of the image, which is never written. Removed when this gsh ends, or by the next -S gsh after a crash
+        RemoveStaleSingleSegments()
+        DefaultSharedMem = SingleSegmentPrefix() & CStr(Application.Id)
+        SharedMem.BeginNamed(DefaultSharedMem, BlockSize, False, IIf(bNoLoadImage, "", DefaultImageName))
+        SharedMem.SetPrivate(Split("", ",", "", True), "")   ' the segment is private already, names need no tag
     Else
-        SharedMem.CollectMemLen = CollectMemLen
         ' the process that creates the segment loads the image before any other can open it, the others use it as it is.
-        ' Checking /dev/shm before raced with the last session ending: the new one skipped the image and started empty
-        SharedMem.BeginNamed(DefaultSharedMem, BlockSize, bCleanup, IIf(bNoLoadImage, "", DefaultImageName))
-    Endif
-
-    Dim ImageFile As String = SharedMem.DefaultSaveLocation & DefaultImageName
-
-    ' Merge the base image file into the loaded image file
-    ' even for the single use instanciated versions of this app
-    ' this means that the current state of the running or last run interactive
-    ' copy of gsh variables will be merged into the image of single use gsh running
-
-    If bSingleUse And If Not bNoLoadImage And If Exist(ImageFile) Then   ' a named segment loaded it in BeginNamed
-        SharedMem.Merge(DefaultImageName)
+        ' Checking /dev/shm before raced with the last session ending: the new one skipped the image and started empty.
+        ' A program of a -S gsh joins its segment, which exists: no image
+        SharedMem.BeginNamed(DefaultSharedMem, BlockSize, bCleanup And Not bSingleUse, IIf(bNoLoadImage Or bSingleUse, "", DefaultImageName))
     Endif
 
     If SharedMem.exist("sub.update") Then SharedMem.Free("sub.update")              ' this must always be read from the latest system install
@@ -1462,6 +1459,33 @@ End
 
 '' Run gsh again in this process with the command line it was started with, gbr3 /usr/bin/gsh ...
 '' Returns only if exec failed.
+'' The start of the name of a -S gsh's segment, its pid follows
+Public Sub SingleSegmentPrefix() As String
+
+    Return User.Name & "gsh-S-"
+
+End
+
+'' Remove the segments of -S gsh processes that ended without removing theirs (killed, crashed)
+Private Sub RemoveStaleSingleSegments()
+
+    Dim sFile As String
+    Dim sPid As String
+    Dim sPrefix As String = SingleSegmentPrefix()
+    Dim iPrefix As Integer = Len(sPrefix)
+
+    For Each sFile In Dir("/dev/shm", sPrefix & "*")
+        sPid = Mid$(sFile, iPrefix + 1)
+        If sPid Ends "Col" Then sPid = Left$(sPid, -3)
+        If Not IsInteger(sPid) Or If Exist("/proc" &/ sPid) Then Continue           ' IsInteger reads a String
+        Try Kill "/dev/shm" &/ sFile
+    Next
+
+Catch
+    Error "gsh : removing old -S segments :";; Error.Text;; Error.Where
+
+End
+
 Private Sub Restart()
 
     Dim aArgs As String[] = Split(File.Load("/proc/self/cmdline"), "\x00")
@@ -2042,8 +2066,10 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         Dim sIntSignal As String = IIf(NoWait, "signal[2].ignore", "signal[2].catch")
         ' signal 13 (SIGPIPE) is ignored: writing into a pipe command that has already exited
         ' (echo x | true) then gives an error the generated Try catches, instead of killing the program
-        If bSingleUse Then
-            Program &= "Public Sub Main()\n" & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.Begin(" & BlockSize & ")\nwith Sharedmem\n"
+        If bSingleUse And If CompileOnly Then
+            ' compile in a -S gsh : the script gets private memory of its own, with a copy of the image, never written
+            Program &= "Public Sub Main()\n" & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.Begin(" & BlockSize & ")\n" &
+                IIf(bNoLoadImage, "", "SharedMem.Merge(" & Quote(DefaultImageName) & ")\n") & "with Sharedmem\n"
         Else
             Program &= "Public Sub Main()\n" & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.BeginNamed(\"" & DefaultSharedMem & "\"," & BlockSize & ")\nwith Sharedmem\n"
         Endif

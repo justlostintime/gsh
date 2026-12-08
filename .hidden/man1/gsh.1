@@ -72,7 +72,7 @@ Ends the gsh options. Everything after it is passed to the -r sub or the -f scri
 Shared Memory Name for application
 .TP
 \fB\-S --single\fR
-Do not use shared memory, use onetime private memory for this shell
+Use a private copy of the shared memory: a segment of its own, <user>gsh-S-<pid>, loaded from the image (gsh.image or the one given with \fB-I\fR) and never saved. The lines, blocks, subs in pipes and runvar of this shell use it, other gsh sessions do not see it. It is removed when gsh ends, or by the next \fBgsh -S\fR after a crash. A script compiled in a -S shell gets private memory of its own when it runs, with a copy of the image.
 .TP
 \fB\-t --trace <level>\fR
 Turn on tracing, 0 = off, 1 = user, 3 = -r and -f, 4 = all, 20 = also save each program run to ~/vars/ExecProg.gbs
