@@ -150,11 +150,14 @@ In the future this will be the preferred way of installing binary images. The gs
 
 ### Installing the GSH gambas shell from binary is available as follows
 ```
-curl -s --compressed "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/KEY.gpg" | sudo apt-key add -
+sudo apt install curl gpg
+curl -s --compressed "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/KEY.gpg" | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/westwood-archive-key.gpg > /dev/null
 sudo curl -s --compressed -o /etc/apt/sources.list.d/gsh.list "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/gsh.list"
 sudo apt update
 sudo apt install gsh
 ```
+The same repository serves Ubuntu, Debian and Raspberry Pi OS. `apt-key` is not used: Debian 13 and newer Ubuntu
+releases no longer have it, the key goes into `/etc/apt/trusted.gpg.d` instead.
 But of course you can always download and build your own packages.
 
 ### Installing a release package from GitHub
