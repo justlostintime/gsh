@@ -162,13 +162,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu12_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu12_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu13_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu13_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-12_all.deb
-sudo apt install ./gsh_1.8.5-12_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-13_all.deb
+sudo apt install ./gsh_1.8.5-13_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -3014,6 +3014,30 @@ with a system tray or StatusNotifierItem support show it too. varwatch_tray
 needs what varwatch_gui needs and the gb.gui.trayicon component: on Ubuntu
 and Debian install `gambas3-gb-dbus-trayicon`, and `gambas3-gb-gui-trayicon`
 where your Gambas packages it apart from `gambas3-runtime`.
+
+### donut_gui: the Donut in a Window
+
+donut_gui draws the spinning donut of the `donut` sub in a window instead of
+the terminal. Each point of the donut is a pixel with smooth lighting, and the
+colour slowly shifts round the colour wheel. The window can be resized, the
+donut follows its size:
+
+```
+/usr/share/gsh/scripts/donut_gui &       # scale 2
+/usr/share/gsh/scripts/donut_gui 1 &     # sharpest, slowest
+```
+
+The number is the scale, 1 to 8 screen pixels for each pixel drawn, 2 when it
+is left out. A higher scale draws fewer pixels and runs faster; the picture is
+smoothed when it is stretched to the window. In the window:
+
+- `+` and `-` change the scale
+- Space pauses and goes on
+- Escape or `Q` closes the window
+
+Ctrl-C in the terminal, or a kill, closes it too. The title shows the time a
+frame takes and the frames per second. donut_gui needs the gb.gui component
+and a Qt or GTK one, as varwatch_gui does.
 
 ### Job control
 
