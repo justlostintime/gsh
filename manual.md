@@ -162,13 +162,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu14_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu14_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu15_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu15_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-14_all.deb
-sudo apt install ./gsh_1.8.5-14_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-15_all.deb
+sudo apt install ./gsh_1.8.5-15_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -644,13 +644,14 @@ block.
   -s --shmname The name of the in memory database to use.
        Defaults to username. Two in-memory files are created, data segment and
        Index/Collection segment
-  -S --single A private copy of the in memory database. gsh makes a segment of
-       its own, <user>gsh-S-<pid>, loads the image into it (gsh.image, or the one
-       given with -I) and never saves it. The lines, blocks, subs in pipes and
-       runvar of this gsh all use it, other gsh sessions do not see it. It is
-       removed when gsh ends; one left by a gsh that crashed is removed by the
-       next gsh -S. A script compiled in a -S gsh gets private memory of its own
-       each time it runs, with a copy of the image, never saved.
+  -S --single A private copy of the in memory database. gsh makes a segment
+       of its own, <user>gsh-S-<pid>, loads the image into it (gsh.image, or
+       the one given with -I) and never saves it. The lines, blocks, subs in
+       pipes and runvar of this gsh all use it, other gsh sessions do not see
+       it. It is removed when gsh ends; one left by a gsh that crashed is
+       removed by the next gsh -S. A script compiled in a -S gsh gets private
+       memory of its own each time it runs, with a copy of the image, never
+       saved.
   -t --trace <level> Turns on tracing at this level: 0 = off, 1 = user,
        3 = -r and -f, 4 = all, 20 = also saves each program run to
        ~/vars/ExecProg.gbs.
