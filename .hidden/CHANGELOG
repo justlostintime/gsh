@@ -1,4 +1,7 @@
 * Mon Dec 07 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 14 (1.8.5-14, 1.8.5-0ubuntu14): bundles sharedmem 3.25.0 and gb.scripter 3.22.6; sharedmem's symbol table class is renamed SharedMemSymbolTable so a program can use both the sharedmem and shmmem libraries; gb.scripter's program cache records the libraries a cached program was compiled with and compiles it again when one changes, so programs cached before a library upgrade no longer fail with Cannot open file ...sharedmem:3.24-3.99.gambas; programs cached by gb.scripter 3.22.5 are compiled once more
+
+* Mon Dec 07 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 13 (1.8.5-13, 1.8.5-0ubuntu13): donut_gui script, installed in /usr/share/gsh/scripts: the spinning, colour shifting donut drawn in a window instead of the terminal, pixels with smooth lighting, a depth buffer that fills missed pixels and smooths the outline, and a smooth stretch to the window size; donut_gui [scale], scale 1 to 8 screen pixels a drawn pixel, default 2; + and - change it, Space pauses, Escape or Q closes, Ctrl-C or a kill closes it too; needs gb.gui and a Qt or GTK desktop; the manual documents it
 
 * Thu Dec 03 2026 Brian G <justlostintime@gmail.com> 1.8.5
