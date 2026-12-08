@@ -35,6 +35,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 11: `varwatch_gui` adds, edits and frees variables, keeping their types; gsh's own variables cannot be removed
 - 1.8.5 package revision 12: compiled programs are cached in `~/.cache/gambas3/gb.scripter` and reused in later sessions, so lines, scripts and gsh's startup are compiled once (westwood-gb-scripter 3.22.5); compiled subs and classes are cached the same way in `~/.cache/gambas3/gsh`
 - 1.8.5 package revision 13: `donut_gui` draws the spinning donut in a window, with smooth lighting, following the window size
+- 1.8.5 package revision 14: westwood-sharedmem 3.25.0 and westwood-gb-scripter 3.22.6: programs cached before a library upgrade are compiled again instead of failing, and a program can use both the sharedmem and the shmmem library
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 

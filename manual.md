@@ -83,7 +83,7 @@ Gambas3 version 3.22 or greater
 \- gambas3-gb-highlight \>= 3.22\
 \- gambas3-gb-eval \>= 3.22\
 \- gambas3-gb-args \>= 3.22\
-\- westwood-sharedmem \>= 3.24 included in gsh\
+\- westwood-sharedmem \>= 3.25 included in gsh\
 \- westwood-gb-scripter \>= 3.22 included in gsh\
 \- gambas3-gb.compress \>= 3.22\
 \- gambas3-gb.debug \>= 3.22\
@@ -102,11 +102,11 @@ Gambas3 version 3.22 or greater
 **libreadline** GNU readline and history libraries, any version, through libreadline.so from the readline development package (included in the AppImage)\
 **Libc6** or greater\
 **Libpthread-2.27** or greater\
-**westwood-sharedmem** 3.24 library included in the gsh packages and the AppImage.\
+**westwood-sharedmem** 3.25 library included in the gsh packages and the AppImage.\
 **westwood-gb-scripter** 3.22 library included in the gsh packages and the AppImage.
 
 The libraries are also packaged on their own in the [PPA](https://github.com/justlostintime/ppa) for every distribution:
-westwood-sharedmem 3.24.26, westwood-gb-scripter 3.22.5 and westwood-shmmem 2.4.1.
+westwood-sharedmem 3.25.0, westwood-gb-scripter 3.22.6 and westwood-shmmem 2.4.1.
 gsh does not need them installed separately, and they can not be installed next to the gsh package: both contain the same files in /usr/lib/gambas3/westwood.
 
 Optionally the fortune app can be installed as the onstart() default
@@ -162,13 +162,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu13_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu13_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu14_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu14_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-13_all.deb
-sudo apt install ./gsh_1.8.5-13_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-14_all.deb
+sudo apt install ./gsh_1.8.5-14_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
