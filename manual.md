@@ -106,7 +106,7 @@ Gambas3 version 3.22 or greater
 **westwood-gb-scripter** 3.22 library included in the gsh packages and the AppImage.
 
 The libraries are also packaged on their own in the [PPA](https://github.com/justlostintime/ppa) for every distribution:
-westwood-sharedmem 3.25.0, westwood-gb-scripter 3.22.6 and westwood-shmmem 2.4.1.
+westwood-sharedmem 3.25.0, westwood-gb-scripter 3.22.6 and westwood-shmmem 2.4.2.
 gsh does not need them installed separately, and they can not be installed next to the gsh package: both contain the same files in /usr/lib/gambas3/westwood.
 
 Optionally the fortune app can be installed as the onstart() default
@@ -165,13 +165,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu15_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu15_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu16_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu16_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-15_all.deb
-sudo apt install ./gsh_1.8.5-15_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-16_all.deb
+sudo apt install ./gsh_1.8.5-16_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 

@@ -37,6 +37,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 13: `donut_gui` draws the spinning donut in a window, with smooth lighting, following the window size
 - 1.8.5 package revision 14: westwood-sharedmem 3.25.0 and westwood-gb-scripter 3.22.6: programs cached before a library upgrade are compiled again instead of failing, and a program can use both the sharedmem and the shmmem library
 - 1.8.5 package revision 15: `gsh -S` gives the session a private copy of the shared memory, loaded from the image and never saved, shared by its lines, blocks, subs in pipes and runvar
+- 1.8.5 package revision 16: bundles westwood-shmmem 2.4.2, the notify fix: a process that ended or closed its segment no longer leaves "the list was freed" errors or a notify queue growing unread
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 
