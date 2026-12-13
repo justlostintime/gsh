@@ -1,4 +1,7 @@
 * Tue Dec 08 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 16 (1.8.5-16, 1.8.5-0ubuntu16): bundles the updated shmmem memory manager 2.4.2 (westwood/shmmem:2.4-2.4.gambas, in place of shmmem:2.4.gambas): its notify fix, a process's notify queue is freed only after it left every variable's watch list, so a process that ended or closed its segment no longer leaves 'the list was freed' errors or a queue growing unread; the licence notice is GPL-2.0-or-later; the manual installs the PPA key with gpg --dearmor into trusted.gpg.d (apt-key no longer exists on Debian 13)
+
+* Tue Dec 08 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 15 (1.8.5-15, 1.8.5-0ubuntu15): gsh -S works again for gsh command lines: the session gets a segment of its own, <user>gsh-S-<pid>, loaded from the image (gsh.image or -I) and never saved; its lines, blocks, expressions calling subs, subs in pipes and runvar all use it (before, each line and block ran in new empty memory, $var set on one line was not found on the next, and the image was not seen); other sessions do not see it; it is removed at exit, and the next gsh -S removes one left by a crash; a program started with -s <user>gsh-S-<pid> joins it and never writes an image; a script compiled in a -S gsh gets private memory with a copy of the image each time it runs; new regression test single/single.sh
 
 * Tue Dec 08 2026 Brian G <justlostintime@gmail.com> 1.8.5
