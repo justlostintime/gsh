@@ -37,14 +37,14 @@ Address=justlostintime@gmail.com
 Url=https://github.com/justlostintime/GambasShell/wiki
 License=GPL-2.0-or-later
 PackageName=gsh-1.8.5
-PackageVersion=16
+PackageVersion=17
 PackageLastVersion="1.8.5"
 CreateEachDirectory=1
 MimeTypes="application/x-gambasshell"
 ExtraDesktop="Exec=gsh %f"
 RuntimeVersion="3.21"
 Packager=1
-Systems=archlinux,autotools,debian,fedora,mageia,slackware,suse,appimage,ubuntu
+Systems=archlinux,autotools,debian,fedora,mageia,slackware,suse,ubuntu
 SameFiles=1
 AppImageRepository=http://archive.ubuntu.com/ubuntu
 AppImageDistribution=noble (24.04)
