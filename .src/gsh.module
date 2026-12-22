@@ -493,7 +493,7 @@ Private Sub RunCompiledScript()
     If TypeOf(vResult) = gb.Object And If vResult Is Process Then
         $hRunScript = vResult
         While $hRunScript.State = Process.Running
-            Wait 0.1
+            Wait Next                                     ' asleep until the script ends or a signal comes
         Wend
         vResult = $hRunScript.Value
         If $hRunScript.State = Process.Crashed Then vResult = 128 + vResult   ' ended by a signal: 128 + its number, as shells give
