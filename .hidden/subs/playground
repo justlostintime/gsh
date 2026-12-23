@@ -4,6 +4,9 @@ Sub playground(...)
 '' Pass a playground program to run
 '' if no name supplied then present a list of available
 '' playground programs to select from and run
+'' The programs and their index come from
+'' github.com/justlostintime/gambas-playground-examples
+'' copies are kept in ~/vars/playground
 
  Dim editbuffer As String
  
@@ -39,13 +42,11 @@ Endif
 With sharedmem
  Print "\ec"
  Static Private hClient As New HttpClient
- Private BaseUrl As String
- Private STable As New String[]
+ Private BaseUrl As String = "https://raw.githubusercontent.com/justlostintime/gambas-playground-examples/master"
  Static Private Examples As New Collection
  Static Private Choices As New String[]
  Static Private TheIndex As New String[]
 
- sTable.clear()
  Choices.clear()
  TheIndex.clear()
  Print "Listing Playground Examples"
@@ -53,15 +54,27 @@ With sharedmem
    shell.Mkdir(user.home &/ "vars/playground")
  Endif
 
- Dim pindex As File
- pindex = Open "/usr/share/gsh/examples/PlayGroundIndex" For Read
- examples = Read #pindex As Collection
- Close pindex
- Choices = New String[]
+ Dim indexpath As String = user.home &/ "vars/playground/index.tsv"
+ Dim indextext As String = FetchFile("index.tsv")
+ If indextext Then
+   file.save(indexpath, indextext)               ' used when there is no connection
+ Else If Exist(indexpath) Then
+   Print "No connection to the examples, using the index from the last time"
+   indextext = file.load(indexpath)
+ Else
+   Print "Playground was unable to get the index of the examples"
+   Return
+ Endif
+
+ ' a line of the index: name, file, number of the gist it came from
+ Examples.clear()
  Dim index As Integer = 1
- For Each s As String In examples
-     choices.push(Examples.key)
-     TheIndex.push(Subst("&1) &2", Format(index, "##0"), examples.key))
+ For Each s As String In Split(indextext, "\n", "", True)
+     Dim fields As String[] = Split(s, "\t")
+     If fields.count < 2 Then Continue
+     Examples[fields[0]] = fields[1]
+     choices.push(fields[0])
+     TheIndex.push(Subst("&1) &2", Format(index, "##0"), fields[0]))
      Inc index
  Next
 
@@ -83,17 +96,17 @@ With sharedmem
       Mkdir User.home &/ "vars/playground"
  Endif
 
- Dim filename As String = Lower(Replace(Choices[CInt(answer) - 1], " ", "_"))
- filename = Replace(filename, "-", "_")
- filename = Replace(filename, "'", "_")
- filename = Replace(filename, "/", "_")
- If IsNumber(filename[0]) Then filename = "p_" & filename
+ Dim filename As String = File.BaseName(Examples[Choices[CInt(answer) - 1]])
  Dim savepath As String = user.home &/ "vars/playground" &/ filename
  If Exist(savepath) Then
    editbuffer = file.load(savepath)              ' look for cached version of playground example
    Print "Load Cached copy of";; filename
  Else
-   editbuffer = FetchExample(Choices[CInt(answer) - 1])
+   editbuffer = FetchFile("examples" &/ Examples[Choices[CInt(answer) - 1]])
+   If Not editbuffer Then
+     Print "Playground was unable to get";; filename
+     Return
+   Endif
    file.save(savepath, editbuffer)               ' save to cache directory
    Print "Cached copy of "; filename;; "at";; savepath
  Endif
@@ -113,40 +126,17 @@ Sub SaveSub(sname As String, editbuffer As String)
 End
 
 
-Sub FindText(g As String)
-
-  Dim sBlock As String
-  sBlock = RegExp.Replace(g, "<.*>", "")
-  sBlock = Trim(sBlock)
-  STable.Add(sblock)
-
-End
-
-Public Sub BuildExample()
-  Dim f1, f2, f3 As String
-  For i As Integer = 0 To STable.max Step 3
-    f1 = STable[i]
-    f2 = STable[i + 1]
-    f3 = RegExp.Replace(STable[i + 2], ".*=", "")
-    If f3 = "" Then Continue
-    Examples.Add(f3, f2)
-  Next
-End
-
-Sub FetchExample(index As String) As String
+' a file of the repository, empty when it cannot be had
+Sub FetchFile(path As String) As String
    With sharedmem
-    Dim MyUrl As String = "https://api.github.com/gists/" &/ Examples[Index]
-    Dim response As String = httpclient.download(MyUrl)
-    Dim jsondb As Variant
-    jsondb = json.Decode(response, True)
-    Dim EditBuffer As String = ""
-    For Each v As Variant In jsondb["files"]
-      Try EditBuffer &= v["content"]
-      If Error Then
-           Error Error.text;; ":";; Error.where
-      Endif
-    Next
-    Return editbuffer
+    hClient.URL = BaseUrl &/ path
+    hClient.Async = False
+    hClient.TimeOut = 20
+    Try hClient.Get()
+    If Error Then Return ""
+    If hClient.Status < 0 Or If hClient.Code <> 200 Then Return ""     ' a missing file answers with a text too
+    If Lof(hClient) = 0 Then Return ""
+    Return Read #hClient, Lof(hClient)
    End With
 End
 
