@@ -908,6 +908,9 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
     ' CmdFinal &= "\nwait 0.01\nwend\n"
 
     If Not (NoReadWrite And ReturnSet) Then
+        ' a command that ended right after its Exec has its Kill event posted for the event loop, .wait() does not run
+        ' posted events : the input of the next command was never closed and the pipe waited for ever. Wait runs them
+        CmdFinal &= "Wait\n"
         CmdFinal &= "mProc" & BaseName & Str(CmdList.Max) & ".wait()\n"
         ' wait for the other pipe stages too, a writer still running (echo x | true) left
         ' its events pending and the generated program hung in Quit
