@@ -1,5 +1,5 @@
 * Wed Dec 23 2026 Brian G <justlostintime@gmail.com> 1.8.5
-- after package revision 19: lany, clearsubs and update find the personal subs, classes and structs in an AppImage when gsh is also installed; before, those of the installed gsh hid them and update asked to save subs that had not changed
+- package revision 20 (1.8.5-20, 1.8.5-0ubuntu20): lany, clearsubs and update find the personal subs, classes and structs in an AppImage when gsh is also installed; before, those of the installed gsh hid them and update asked to save subs that had not changed
 
 * Wed Dec 23 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 19 (1.8.5-19, 1.8.5-0ubuntu19): restart and update work in the AppImage: gsh starts again through the AppRun of the AppImage, before it ended with restart failed, 2; the AppImage is built with the Gambas packages of gitlab.com/justlostintime/gambas-westwood, whose JIT compiles with the included TinyCC: no compiler is needed and the message no compiler found, JIT is disabled is gone

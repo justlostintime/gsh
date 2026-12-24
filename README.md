@@ -41,6 +41,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 17: `gsh -u`, the first line of compiled scripts, sleeps until the script ends; before, it woke 10 times a second as long as the script ran
 - 1.8.5 package revision 18: `playground` gets its examples and their index from [their own repository](https://github.com/justlostintime/gambas-playground-examples), where all of them are collected; without a connection it uses the saved index
 - 1.8.5 package revision 19: `restart` and `update` work in the AppImage, and its Gambas compiles Fast code with the included TinyCC, so no C compiler is needed
+- 1.8.5 package revision 20: with the AppImage on a computer where gsh is also installed, your own subs, classes and structs are used by `lany`, `clearsubs` and `update`; before, those of the installed gsh hid them, and `update` asked to save subs that had not changed
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 
