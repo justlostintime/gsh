@@ -32,7 +32,8 @@ With sharedmem
     Dim privateList As String[] = Split(sharedmem[dirbase & "Path"], ";")
     For Each sp As String In privateList
        Dim shortlist As String[]
-       If Left(sp, SearchBase.len) == SearchBase Then Continue
+       ' The system directory is in the path without $APPDIR: in an AppImage it is the one of an installed gsh
+       If Left(sp, SearchBase.len) == SearchBase Or If sp Like "/usr/share/gsh*" Then Continue
        Try shortlist = Dir(sp, "*", gb.file)
        If Error Then Continue                                ' if the directory does not exsist then ignore it
        For Each s In shortlist
