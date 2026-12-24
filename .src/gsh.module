@@ -1491,6 +1491,18 @@ Private Sub Restart()
     Dim aArgs As String[] = Split(File.Load("/proc/self/cmdline"), "\x00")
     If aArgs[aArgs.Max] = "" Then aArgs.Remove(aArgs.Max)
 
+    ' The programs of an AppImage only start through its AppRun, which adds gbr3 and the path of gsh itself
+    Dim sProgram As String = "/proc/self/exe"
+    If Env["APPDIR"] Then
+        sProgram = Env["APPDIR"] &/ "AppRun"
+        While aArgs.Count > 0
+            Dim sArg As String = File.Name(aArgs[0])
+            aArgs.Remove(0)
+            If sArg = "gsh" Then Break
+        Wend
+        aArgs.Add(sProgram, 0)
+    Endif
+
     Dim pArgv As Pointer = Alloc(SizeOf(gb.Pointer), aArgs.Count + 1)     ' never freed, exec replaces the process
     For i As Integer = 0 To aArgs.Max
         Pointer@(pArgv + i * SizeOf(gb.Pointer)) = Alloc(aArgs[i])
@@ -1526,7 +1538,7 @@ Private Sub Restart()
     Flush
     Flush #File.Err
     Try close_range(3, -1, 0)                  ' shared memory, log and pipe handles do not carry over
-    execv("/proc/self/exe", pArgv)
+    execv(sProgram, pArgv)
     Error "gsh: restart failed, "; System.Error; ", start gsh again"
 
 End

@@ -165,13 +165,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu18_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu18_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu19_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu19_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-18_all.deb
-sudo apt install ./gsh_1.8.5-18_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-19_all.deb
+sudo apt install ./gsh_1.8.5-19_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -208,7 +208,8 @@ The AppImage is made with the Gambas IDE packager and appimage-builder:
   saved on the PATH as `appimage-builder-x86_64.AppImage` (the IDE looks for that name first).
   Version 1.1.0 does not handle the linker layout of newer Ubuntu releases.
 - In the packager's AppImage step, the Ubuntu version is `noble (24.04)` and the Gambas repository is
-  `http://download.opensuse.org/repositories/home:/gambas:/master/xUbuntu_${VERSION}/ /`.
+  `https://gitlab.com/justlostintime/gambas-westwood/-/raw/ppa/noble ./`: Gambas master with a JIT that
+  compiles with the TinyCC (libtcc) in the packages, so the AppImage needs no C compiler.
   The runtime in the AppImage must be at least as new as the Gambas that compiled gsh, or it stops
   with "Bytecode too recent".
 - `dash`, `less` and `libreadline-dev` (for libreadline.so) are extra dependencies of the AppImage. Inside the AppImage, programs that are not part of it,

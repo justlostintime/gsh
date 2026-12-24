@@ -1,4 +1,7 @@
 * Wed Dec 23 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 19 (1.8.5-19, 1.8.5-0ubuntu19): restart and update work in the AppImage: gsh starts again through the AppRun of the AppImage, before it ended with restart failed, 2; the AppImage is built with the Gambas packages of gitlab.com/justlostintime/gambas-westwood, whose JIT compiles with the included TinyCC: no compiler is needed and the message no compiler found, JIT is disabled is gone
+
+* Wed Dec 23 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 18 (1.8.5-18, 1.8.5-0ubuntu18): updated playground to use a repository instead of the local index, and collected all examples into that repository, github.com/justlostintime/gambas-playground-examples; without a connection it uses the saved index; gsh shows its own version again, 1.8.5.18 (revision 17 said 1.8.5.15)
 
 * Tue Dec 22 2026 Brian G <justlostintime@gmail.com> 1.8.5
