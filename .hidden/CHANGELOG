@@ -1,4 +1,7 @@
 * Thu Dec 24 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 21 rebuilt: the manual and the packager settings have the new address of the Gambas packages for the AppImage, https://justlostintime.github.io/gambas-westwood-ppa; gsh itself has not changed
+
+* Thu Dec 24 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - updated appimage builder, adds compression with new builder 1.1.1: the AppImage of package revision 21 is 38 MB instead of 100 MB, gsh itself has not changed
 
 * Thu Dec 24 2026 Brian G <justlostintime@gmail.com> 1.8.5
