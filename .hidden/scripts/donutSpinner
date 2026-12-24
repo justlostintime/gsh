@@ -1,12 +1,12 @@
-#!/usr/bin/env gbs3
+#!/usr/bin/env -S gsh -u --
 ' Gambas Script File Created 01/10/2021 20:11:31.237
 ' Original Donut program by Andy Sloane
 ' https://www.a1k0n.net/2011/07/20/donut-math.html
 '
-' Usage:  ./donutSpinerFixed        Press Ctrl-C to stop.
+' Usage:  ./donutSpinner        Press Ctrl-C to stop.
 '
-' Changes from donutSpinner:
-'  - runs under gbs3 (the original shebang pointed at gsh, which cannot compile it)
+' Changes from the first donutSpinner:
+'  - runs under gsh as a plain Gambas script (gsh -u), gbs3 is not needed
 '  - has a Main, so the program actually starts
 '  - Ctrl-C / SIGTERM / SIGHUP set a flag; the loop ends and the cursor and
 '    screen are restored (the original left the cursor hidden)
@@ -39,8 +39,20 @@ Private bOutput As Byte[]           ' (screen_width + 1) * screen_height, includ
 Private zBuffer As Float[]          ' screen_width * screen_height
 
 Private bQuit As Boolean
+Private sError As String
 
 Public Sub Main()
+
+  Dim iCode As Integer = Spin()
+
+  RestoreTerminal()
+  If iCode Then Error "donutSpinner error: "; sError
+  Quit iCode      ' the caught signals keep the event loop running. Not in the Catch: with libtcc that aborts in Fast code
+
+End
+
+'' Draw until a signal comes. Returns 0, or 1 after an error
+Private Sub Spin() As Integer
 
   Dim a, b As Float
   Dim fFrameStart, fFrameTime, fRateStart, fElapsed, fFrameRate As Float
@@ -83,18 +95,23 @@ Public Sub Main()
     Wait 0   ' signals are delivered here
   Wend
 
-Finally
-  ' Show the cursor again, clear the screen and home the cursor
-  Print "\e[?25h\e[2J\e[H";
-  Flush
+  Return 0
 
 Catch
-  Error "donutSpinerFixed error:";; Error.Text;; "at";; Error.Where
-  Quit 1
+  sError = Error.Text & " " & Error.Where
+  Return 1
 
 End
 
-'' Called by gb.signal for the signals caught in Main
+'' Show the cursor again, clear the screen and home the cursor
+Private Sub RestoreTerminal()
+
+  Print "\e[?25h\e[2J\e[H";
+  Flush
+
+End
+
+'' Called by gb.signal for the signals caught in Spin
 Public Sub Application_Signal(iSignal As Integer)
 
   bQuit = True
