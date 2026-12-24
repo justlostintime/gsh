@@ -165,6 +165,10 @@ Private CompileSource As String = ""                      ' the CLI line being c
 ' the gsh archive must be run by the bundled gbr3, its #! /usr/bin/env gbr3 line gets the system environment back
 Private Const ChildGsh As String = "IIf(Env[\"APPDIR\"], [Env[\"APPDIR\"] &/ \"/usr/bin/gbr3\", Env[\"APPDIR\"] &/ \"/usr/bin/gsh\"], [\"/usr/bin/gsh\"])"
 
+' put before a command with 2>&1 : sh makes stderr the same pipe as stdout, then becomes the command (same pid and
+' exit status). The AppImage's own dash, the host /bin/sh can not start the programs of the AppImage
+Private Const MergedStdErr As String = "[IIf(Env[\"APPDIR\"], Env[\"APPDIR\"] &/ \"/usr/bin/dash\", \"/bin/sh\"), \"-c\", \"exec \\\"$@\\\" 2>&1\", \"sh\"]"
+
 Fast Unsafe Private Sub ChildShmOption() As String
 
     If gsh.DefaultSharedMem = User.Name & "gsh" Then Return ""
@@ -421,7 +425,7 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
     Dim x As String[]
     Dim y As Integer[]
     Dim z As Integer[]                                                 ' Gambas class file
-    Dim ErrToOut As New Integer[]                          ' commands with 2>&1, stderr follows stdout
+    Dim ErrToOut As New Integer[]                          ' commands with 2>&1, stderr is stdout's pipe
 
     CmdExec = New String[]                                  ' this will contain the exec line for each command
     CmdIo = New String[]                                       ' this will contain the read functions for each command or rd wr if inside pipe stream
@@ -605,7 +609,7 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
 
             Select Case sym
 
-                Case "2>&1"   ' stderr goes where ever stdout goes, the error sub is built after all pipes are known
+                Case "2>&1"   ' stderr goes where ever stdout goes, the command is started with one pipe for both, see MergedStdErr
                     If Not ErrToOut.Exist(CurrentCmd) Then ErrToOut.Add(CurrentCmd)
                     NeedsSTDIOWrite[CurrentCmd] = True
                     NoErrRedirect[CurrentCmd] = False
@@ -818,16 +822,12 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
 
     CmdFinal = ""
 
-    ' 2>&1 : the error sub does the same writes as the stdout sub (file, variable, next command or terminal)
+    ' 2>&1 : the command gets one pipe for stdout and stderr, as in sh. With two pipes the order of the
+    ' writes is lost, a message written in pieces (ls: , cannot access x, ...) was cut in two by the output
     For Each j In ErrToOut
-        Dim sOutBody As String = CmdIo[j]
-        Dim iBodyStart As Integer = InStr(sOutBody, "lof(last)\n")
-        If iBodyStart > 0 Then
-            sOutBody = Mid$(sOutBody, iBodyStart + Len("lof(last)\n"))
-        Else
-            sOutBody = "write #File.out, sInput, sInput.len\n"
-        Endif
-        CmdErr[j] = SetErrSub(j, BaseName) & "Dim sInput As String = msg\n" & sOutBody
+        CmdExec[j] = "cmdBuild.clear()\ncmdBuild.Insert(" & MergedStdErr & ")\n" & Mid$(CmdExec[j], Len("cmdBuild.clear()\n") + 1)
+        If CmdIo[j] = "" Then CmdIo[j] = DefaultIoSub(j, BaseName)
+        CmdErr[j] = ""
     Next
 
     For Each sym In CmdIo   ' setup all the read functions
@@ -944,7 +944,7 @@ Private Sub CheckPipePlacement()
 End
 
 '' &| &|> &|< pipe stdout and stderr together : a &| b is a 2>&1 | b, a &|> b is a 2>&1 |> b,
-'' a &|< b is a |< b 2>&1 as b is the command feeding a. The 2>&1 code then sends stderr where stdout goes.
+'' a &|< b is a |< b 2>&1 as b is the command feeding a. 2>&1 then sends stderr where stdout goes.
 Private Sub StdErrPipes()
 
     Dim iPos As Integer = 0

@@ -420,7 +420,7 @@ Static Private Sub FileExpandInsert(p As ParseParm, var As String, type As Integ
     Endif
 
     ' The command position is the first word or the first word after a pipe
-    If p.syms.count = 0 Or If ["|", "!", "|>", "|<"].Exist(p.syms.Last) Then          'this is the command to execute
+    If p.syms.count = 0 Or If ["|", "!", "|>", "|<", "&|", "&|>", "&|<"].Exist(p.syms.Last) Then          'this is the command to execute
         Dim files As String[]
         files = CreateCmdProgram.DoGlob(var)
         If Files.count = 1 And If files[0] = var Then
