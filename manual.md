@@ -208,7 +208,7 @@ The AppImage is made with the Gambas IDE packager and appimage-builder:
   saved on the PATH as `appimage-builder-x86_64.AppImage` (the IDE looks for that name first).
   Version 1.1.0 does not handle the linker layout of newer Ubuntu releases.
 - In the packager's AppImage step, the Ubuntu version is `noble (24.04)` and the Gambas repository is
-  `https://gitlab.com/justlostintime/gambas-westwood/-/raw/ppa/noble ./`: Gambas master with a JIT that
+  `https://justlostintime.github.io/gambas-westwood-ppa/noble ./`: Gambas master with a JIT that
   compiles with the TinyCC (libtcc) in the packages, so the AppImage needs no C compiler.
   The runtime in the AppImage must be at least as new as the Gambas that compiled gsh, or it stops
   with "Bytecode too recent".
