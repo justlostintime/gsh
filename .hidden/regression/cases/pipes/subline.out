@@ -1,0 +1,48 @@
+1 pipes
+OUT[A][B C]
+ERR[A][B C]
+     1	out[a]
+     2	err[a]
+OUT[A]
+ERR[A]
+out[a]
+err[a]
+T:fed
+err[a]
+OUT[A]
+2 redirects
+out[a]
+out[b]
+err[a]
+err[b]
+out[c]
+err[c]
+out[d]
+err[d]
+in:out[a]
+in:out[b]
+X:a string
+status 0
+3 calls
+other process
+same process
+out[a|b>c][T]
+err[a|b>c][T]
+same process
+other process
+4 and or
+and
+out[b]
+err[b]
+out[block]
+err[block]
+out[c]
+err[c]
+5 stored sub
+ONE
+TWO
+three
+6 cd
+cd can not be used with a pipe or a redirect, the directory would not change, in: cd d1 | cat
+cd can not be used with a pipe or a redirect, the directory would not change, in: cd d1 > f6
+<WORK>/d1

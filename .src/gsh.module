@@ -2924,6 +2924,57 @@ Private Sub IsSubCommand(sLine As String) As Boolean
 
 End
 
+'' True when a line that starts with a sub run as a command has a pipe or a redirect: mysub a 2>&1 | cat, mysub > f
+'' It is then a command line, the sub runs in a process of its own. Only | < > outside of "strings", `..`, ( ), [ ],
+'' { } and a comment count, so mysub "a|b" and mysub (x > 5) stay calls. >= <= <> && and || are not redirects.
+Private Sub SubLineIsCli(sLine As String) As Boolean
+
+    Dim i As Integer
+    Dim iDepth As Integer = 0
+    Dim c, sNext As String
+    Dim sQuote As String = ""
+    Dim bCli As Boolean = False
+
+    If Not IsSubCommand(sLine) Then Return False
+
+    For i = 1 To Len(sLine)
+        c = Mid$(sLine, i, 1)
+        If sQuote <> "" Then
+            If c = "\\" Then
+                Inc i                                ' skip the escaped character
+            Else If c = sQuote Then
+                sQuote = ""
+            Endif
+            Continue
+        Endif
+        Select Case c
+            Case "\"", "`"
+                sQuote = c
+            Case "'"
+                Break
+            Case "(", "[", "{"
+                Inc iDepth
+            Case ")", "]", "}"
+                Dec iDepth
+            Case "|", "<", ">"
+                If iDepth > 0 Then Continue
+                sNext = Mid$(sLine, i + 1, 1)
+                If (c = "|" And sNext = "|") Or (c <> "|" And sNext = "=") Or (c = "<" And sNext = ">") Then
+                    Inc i
+                    Continue
+                Endif
+                bCli = True
+                Break
+        End Select
+    Next
+    If Not bCli Then Return False
+
+    ' in a process of its own cd changes only the directory of that process, the next commands would run in the wrong one
+    If Lower(Highlight.Analyze(sLine)[0]) = "cd" Then Error.Raise("cd can not be used with a pipe or a redirect, the directory would not change, in: " & Trim(sLine))
+    Return True
+
+End
+
 '' The parts of a line that starts with a sub and has && or ||: [command, op, command, op, command ...],
 '' Null for any other line, those are run as before (a CLI line splits && and || itself)
 Private Sub SubAndOrParts(sLine As String) As String[]
@@ -2983,7 +3034,7 @@ Private Sub SubPartCode(sPart As String) As String
 
     Dim sName, sCall, sSet As String
 
-    If Not IsSubCommand(sPart) Then Return Trim(PreProcesses(sPart)) & "\n"   ' a CLI command sets $laststatus itself
+    If Not IsSubCommand(sPart) Or If SubLineIsCli(sPart) Then Return Trim(PreProcesses(sPart)) & "\n"   ' a CLI command sets $laststatus itself
 
     sName = Highlight.Analyze(sPart)[0]
     If ScriptSubMap.Exist(Lower(sName)) Then sName = ScriptSubMap[Lower(sName)]
@@ -4657,15 +4708,20 @@ Public Sub PreProcesses(InVar As String, Optional IsClass As Boolean = False, wr
                     ' cd d1 && ls in a block (at the top level IfReader has split it already)
                     Dim aAndOr As String[] = SubAndOrParts(InVar)
                     If Not IsNull(aAndOr) Then Return SubAndOrCode(aAndOr)
-                    Dim NewLineDef As String = MakeIntoCall(syms[0], InVar)
-                    Syms = Highlight.Analyze(NewLineDef)
-                    types = highlight.types
+                    If SubLineIsCli(InVar) Then            ' mysub a 2>&1 | cat : a command line, as !mysub a 2>&1 | cat
+                        syms.Add("!", 0)
+                        types.Add(Highlight.operator, 0)
+                    Else
+                        Dim NewLineDef As String = MakeIntoCall(syms[0], InVar)
+                        Syms = Highlight.Analyze(NewLineDef)
+                        types = highlight.types
 
-                    If NewLineDef = "" Then
-                        Error SharedMem["result"]
-                        LastStatus = 1                     ' a following && part is skipped
-                        ScriptErrorFound = True
-                        Return ""
+                        If NewLineDef = "" Then
+                            Error SharedMem["result"]
+                            LastStatus = 1                     ' a following && part is skipped
+                            ScriptErrorFound = True
+                            Return ""
+                        Endif
                     Endif
                 Endif
                 'Endif

@@ -1039,14 +1039,22 @@ spaces:
   > !stat -c %n "all.txt"
 ```
 
-A sub or plugin at the start of a cli style line, one with pipes or
-redirection, is run as a command. Write it with a leading ! and its
-arguments separated by spaces, like any other command, not as a function
-call:
+A sub or plugin at the start of a line with a pipe or a redirection is
+run as a command, the ! is not needed. Separate its arguments by spaces,
+like any other command, do not write it as a function call:
 ```
-   !lprint "one" "two" | tr a-z A-Z      ' prints ONE and TWO
+   lprint "one" "two" | tr a-z A-Z       ' prints ONE and TWO
+   lprint "one" "two" > out.txt          ' writes them to the file
    !lprint("one", "two") | tr a-z A-Z    ' error: A sub in a sh style line is run as a command
 ```
+The operators | < > only count outside of quotes and brackets, put them in
+quotes or brackets when they are part of an argument:
+```
+   lprint "a|b" (3 > 2)                  ' a normal call, no pipe and no file
+```
+In such a line the sub runs in a process of its own. **cd** would change only
+the directory of that process, so cd with a pipe or a redirection is an error.
+`cd dir && ls > out.txt` works, there the redirection belongs to ls.
 
 In most cases the **gsh** shell will make the correct choice. Passing
 parameters from Gambas variables to Linux commands is a little more
@@ -1766,13 +1774,13 @@ In the above case SampleFilter gets input from \$f and cat at the same
 time
 
 ```
-   !SampleInjector | cat > $r | tr [a-z] [A-Z] | SampleReceiver
+   SampleInjector | cat > $r | tr [a-z] [A-Z] | SampleReceiver
 ```
 
-The ! before the function is required to force the line to be treated as
-a pipe fitting. A sub in a pipe line is run as a command, so it is written
-without () and any arguments follow it separated by spaces. Without it the shell will pass this line to the Gambas
-compiler directly. This causes the shell to create a task with this
+A sub at the start of the line is run as a pipe fitting because the line has
+a pipe, a ! before it is allowed but not needed. A sub in a pipe line is run
+as a command, so it is written without () and any arguments follow it
+separated by spaces. This causes the shell to create a task with this
 function as the source. given any function n the pipe will cause the
 creation of a process with the function as the main process.
 
