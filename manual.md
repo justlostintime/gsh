@@ -151,8 +151,8 @@ In the future this will be the preferred way of installing binary images. The gs
 ### Installing the GSH gambas shell from binary is available as follows
 ```
 sudo apt install curl gpg
-curl -s --compressed "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/KEY.gpg" | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/westwood-archive-key.gpg > /dev/null
-sudo curl -s --compressed -o /etc/apt/sources.list.d/gsh.list "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/gsh.list"
+curl -s --compressed "https://justlostintime.github.io/ppa/ubuntu/KEY.gpg" | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/westwood-archive-key.gpg > /dev/null
+sudo curl -s --compressed -o /etc/apt/sources.list.d/gsh.list "https://justlostintime.github.io/ppa/ubuntu/gsh.list"
 sudo apt update
 sudo apt install gsh
 ```
