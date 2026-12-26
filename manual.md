@@ -165,13 +165,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu22_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu22_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu23_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu23_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-22_all.deb
-sudo apt install ./gsh_1.8.5-22_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-23_all.deb
+sudo apt install ./gsh_1.8.5-23_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
