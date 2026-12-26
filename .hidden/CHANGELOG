@@ -1,3 +1,6 @@
+* Sat Dec 26 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 23 (1.8.5-23, 1.8.5-0ubuntu23): bundles shmmem 2.4.3: a program that fails or is stopped no longer leaves the shared memory locked for the others, no variable is lost when names collide, no deadlocks between programs sharing a queue or list, and the first save makes ~/vars. Log out and in after the update
+
 * Fri Dec 25 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 22 (1.8.5-22, 1.8.5-0ubuntu22): the manual has the new address of the gsh package repository, https://justlostintime.github.io/ppa/ubuntu (the old one keeps working); donutSpinner runs under gsh instead of gbs3 and exits when it is stopped; gsh itself has not changed
 
