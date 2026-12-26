@@ -1,3 +1,6 @@
+* Fri Dec 25 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 22 (1.8.5-22, 1.8.5-0ubuntu22): the manual has the new address of the gsh package repository, https://justlostintime.github.io/ppa/ubuntu (the old one keeps working); donutSpinner runs under gsh instead of gbs3 and exits when it is stopped; gsh itself has not changed
+
 * Thu Dec 24 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 21 rebuilt: the manual and the packager settings have the new address of the Gambas packages for the AppImage, https://justlostintime.github.io/gambas-westwood-ppa; gsh itself has not changed
 

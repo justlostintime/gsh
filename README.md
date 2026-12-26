@@ -43,6 +43,7 @@ GambasShell-gsh-1.8 manual (pdf). Packages for Arch Linux, Fedora, Mageia, openS
 - 1.8.5 package revision 19: `restart` and `update` work in the AppImage, and its Gambas compiles Fast code with the included TinyCC, so no C compiler is needed
 - 1.8.5 package revision 20: with the AppImage on a computer where gsh is also installed, your own subs, classes and structs are used by `lany`, `clearsubs` and `update`; before, those of the installed gsh hid them, and `update` asked to save subs that had not changed
 - 1.8.5 package revision 21: a line that starts with your own sub is a command line when it has a pipe or a redirect, `mysub a 2>&1 | cat` or `mysub > file`; the `!` in front is no longer needed. Put `|`, `<` and `>` in quotes or brackets when they belong to an argument. `cd` with a pipe or a redirect is now a clear error, because it could not change the directory; pipes no longer hang when a command ends very quickly; before, the next command sometimes waited for ever for the end of its input, mostly on a busy computer; error messages are no longer cut in two by the normal output with `2>&1`, `&|`, `&|>` and `&|<`, both arrive in the order they were written; `./command` works after `&|`, `&|>` and `&|<`
+- 1.8.5 package revision 22: the manual has the new address of the package repository, https://justlostintime.github.io/ppa/ubuntu; the old one keeps working
 
 See [What's New](https://github.com/justlostintime/GambasShell/wiki/What's-New) for the details.
 
