@@ -1,11 +1,12 @@
 #!/usr/bin/env -S gsh -u --
 '' mcp_gambas: an MCP server for Gambas: an AI program checks, looks up, runs and builds Gambas code with it
 ''' MCP, the Model Context Protocol, is an open standard: an AI program that speaks it starts this script and gets
-''' four tools. Requests and answers are JSON, one per line, over standard input and output. The example mcp_desktop
+''' five tools. Requests and answers are JSON, one per line, over standard input and output. The example mcp_desktop
 ''' is a shorter server, to learn from.
 '''
 '''   gambas_check   compiles a script or a project without running it, and gives the errors with their lines
 '''   gambas_class   looks up a class: its real methods, properties, events and constants, with their arguments
+'''   gambas_where   where Gambas keeps its files and searches libraries, and which copy of one is really loaded
 '''   gambas_run     runs gsh or gbs3 code, a script, a project, a compiled program or an expression
 '''   gambas_build   compiles a project with gbc3, and makes its one-file program with gba3 when asked
 '''
@@ -116,6 +117,10 @@ Private Sub Tools() As Variant[]
   cIn["component"] = TextInput("Only this component, such as gb.gtk3")
   aTools.Add(Tool("gambas_class", "Looks up a Gambas class in the installed components: which component has it, what it inherits, and its real methods, properties, events and constants with their arguments and types. Use it before calling anything you are not sure of: do not guess names. Several components may add to one class. Without a class, member alone searches all classes.", cIn, Null, True))
 
+  cIn = New Collection
+  cIn["name"] = TextInput("A library or component, such as gb.scripter, westwood/shmmem, :westwood/shmmem:2.4 or gb.gtk3. Left out: all the folders")
+  aTools.Add(Tool("gambas_where", "Shows where Gambas keeps its files on this computer. Without a name: the folders of the components, class descriptions, libraries, settings and caches, and the order in which libraries are searched, which differs between scripts and projects. With a name: every installed copy of that library or component, which one a script and a project really load, and a warning when copies of the same version differ. Use it when a change to a library seems to have no effect, or a library is not found.", cIn, Null, True))
+
   sKinds = "gsh: a script with a Main sub, or gsh shell lines. gbs3: a Gambas script for gbs3, Main is optional. "
   sKinds &= "project: a project's folder, compiled first and run with gbx3. program: a compiled .gambas file, run with gbr3. "
   sKinds &= "expression: one Gambas expression, its value is printed (gbx3 -e). Left out: found from the path, else gsh"
@@ -172,6 +177,8 @@ Private Sub CallTool(sName As String, cArg As Collection) As Collection
       sOut = Check(cArg)
     Case "gambas_class"
       sOut = LookUp(cArg["name"], cArg["member"], cArg["component"])
+    Case "gambas_where"
+      sOut = Where(cArg["name"])
     Case "gambas_run"
       sOut = RunIt(cArg)
     Case "gambas_build"
@@ -668,5 +675,314 @@ Private Sub TypeName(sType As String) As String
       sType = "Pointer"
   End Select
   Return sType & sEnd
+
+End
+
+' ---------------------------------------------------------------- the folders
+
+'' Where Gambas keeps its files, or where the library or component sName is
+Private Sub Where(sName As String) As String
+
+  Dim sOut, sText As String
+
+  sName = Trim(sName)
+  If Not sName Then Return Folders()
+  sOut = ComponentFiles(sName)
+  sText = LibraryFiles(sName)
+  If sOut And If sText Then sOut &= "\n\n"
+  sOut &= sText
+  If sOut Then Return sOut
+  Return Failed("No component or library " & sName & " in any folder that Gambas searches. Without a name this tool lists them")
+
+End
+
+Private Sub Folders() As String
+
+  Dim sOut, sDir As String
+  Dim sCache As String = Env["XDG_CACHE_HOME"]
+  Dim sConfig As String = Env["XDG_CONFIG_HOME"]
+
+  If Not sCache Then sCache = User.Home &/ ".cache"
+  If Not sConfig Then sConfig = User.Home &/ ".config"
+
+  sOut = "Gambas " & System.FullVersion & ", installed in " & System.Path & "\n\n"
+  sOut &= Place("components", Component.Path)
+  sOut &= Place("class descriptions", InfoFolder)
+  sOut &= Place("Gambas's own templates", System.Path &/ "share/gambas3/template")
+  sOut &= Place("settings (gb.settings)", sConfig &/ "gambas3")
+  sOut &= Place("cache: gsh -u and gb.scripter", sCache &/ "gambas3/gb.scripter")
+  sOut &= Place("cache: gbs3", sCache &/ "gambas3/gbs3")
+  sOut &= Place("cache: machine code (gb.jit)", sCache &/ "gambas3/gb.jit")
+  sOut &= Place("gsh: subs, classes, scripts", "/usr/share/gsh")
+
+  sOut &= "\nLibraries are <folder>/<vendor>/<name>:<version>.gambas. The first folder with a fitting version is used.\n"
+  sOut &= "\nA script's Use line (gsh -u, gb.scripter, gbs3) searches:\n"
+  For Each sDir In ScriptFolders(False)
+    sOut &= "  " & sDir & Missing(sDir) & "\n"
+  Next
+  sOut &= "  then each folder of PATH\n"
+  sOut &= "\nA compiled project (gbx3, gbr3), for a library named :vendor/name:version in its .project file, searches:\n"
+  For Each sDir In ProjectFolders()
+    sOut &= "  " & sDir & Missing(sDir) & "\n"
+  Next
+  sOut &= "  A library folder set in the project itself comes after the first of these\n"
+  sOut &= "\nA relative path given to File.Load, Open or Dir is a file of the program's own project, not of the current folder"
+  Return sOut
+
+End
+
+Private Sub Place(sWhat As String, sDir As String) As String
+
+  Return Left(sWhat & Space(32), 32) & sDir & Missing(sDir) & "\n"
+
+End
+
+Private Sub Missing(sDir As String) As String
+
+  If Exist(sDir) Then Return ""
+  Return "  (not there)"
+
+End
+
+Private Sub UserData() As String
+
+  If Env["XDG_DATA_HOME"] Then Return Env["XDG_DATA_HOME"]
+  Return User.Home &/ ".local/share"
+
+End
+
+'' The library folders in the order of gb.scripter's Libraries module; gbs3's is the same but for a set XDG_DATA_HOME,
+'' where it leaves out ~/.local/share
+Private Sub ScriptFolders(bPath As Boolean) As String[]
+
+  Dim aDir As New String[]
+  Dim sDir As String
+
+  AddFolder(aDir, UserData() &/ "gambas3/lib")
+  For Each sDir In Split(Env["XDG_DATA_DIRS"], ":", "", True)
+    AddFolder(aDir, sDir &/ "gambas3/lib")
+  Next
+  For Each sDir In Split(Env["LD_LIBRARY_PATH"], ":", "", True)
+    AddFolder(aDir, sDir &/ "gambas3")
+  Next
+  AddFolder(aDir, User.Home &/ ".local/share/gambas3/lib")
+  AddFolder(aDir, Env["APPDIR"] &/ "/usr/lib/gambas3")
+  If bPath Then
+    For Each sDir In Split(Env["PATH"], ":", "", True)
+      AddFolder(aDir, sDir)
+    Next
+  Endif
+  Return aDir
+
+End
+
+'' The order of the interpreter, gbx_archive.c
+Private Sub ProjectFolders() As String[]
+
+  Return [UserData() &/ "gambas3/lib", Component.Path]
+
+End
+
+Private Sub AddFolder(aDir As String[], sDir As String)
+
+  If Not aDir.Exist(sDir) Then aDir.Add(sDir)
+
+End
+
+Private Sub ComponentFiles(sName As String) As String
+
+  Dim sExt, sPath, sOut As String
+
+  If InStr(sName, "/") Or If InStr(sName, ":") Then Return ""
+  If Not Exist(Component.Path &/ sName & ".component") Then Return ""
+  sOut = "Component " & sName & ":"
+  For Each sExt In ["component", "gambas", "so"]
+    sPath = Component.Path &/ sName & "." & sExt
+    If Exist(sPath) Then sOut &= "\n  " & Details(sPath)
+  Next
+  sPath = InfoFolder &/ sName & ".info"
+  If Exist(sPath) Then sOut &= "\n  " & Details(sPath)
+  Return sOut
+
+End
+
+'' A file with its size and date; for a link, those of the file it leads to
+Private Sub Details(sPath As String) As String
+
+  Dim hStat As Stat
+
+  Try hStat = Stat(sPath, True)
+  If Error Then Return sPath & "  (a broken link)"
+  Return sPath & "  " & CStr(hStat.Size) & " bytes, " & Format(hStat.Time, "yyyy-mm-dd hh:nn")
+
+End
+
+'' The library named as in a Use line or a .project file, or by its name alone: then of every vendor that has it
+Private Sub LibraryFiles(sName As String) As String
+
+  Dim sVendor, sVersion, sDir, sOut As String
+  Dim aDir, aVendor As String[]
+  Dim iPos As Integer
+
+  If sName Begins ":" Then sName = Mid(sName, 2)
+  If sName Ends ".gambas" Then sName = Left(sName, -7)
+  iPos = RInStr(sName, ":")
+  If iPos Then
+    sVersion = Mid(sName, iPos + 1)
+    sName = Left(sName, iPos - 1)
+  Endif
+  aDir = ScriptFolders(True)
+  AddFolder(aDir, Component.Path)
+
+  aVendor = New String[]
+  iPos = RInStr(sName, "/")
+  If iPos Then
+    aVendor.Add(File.Name(Left(sName, iPos - 1)))
+    sName = Mid(sName, iPos + 1)
+  Else
+    aVendor = Vendors(aDir, sName)
+    iPos = InStr(sName, ".")
+    If aVendor.Count = 0 And If iPos Then                 ' vendor.name, as in Use "westwood.shmmem:2.4"
+      aVendor.Add(Left(sName, iPos - 1))
+      sName = Mid(sName, iPos + 1)
+    Endif
+  Endif
+
+  For Each sVendor In aVendor
+    sDir = OneLibrary(aDir, sVendor, sName, sVersion)
+    If sDir Then
+      If sOut Then sOut &= "\n\n"
+      sOut &= sDir
+    Endif
+  Next
+  Return sOut
+
+End
+
+Private Sub Vendors(aDir As String[], sName As String) As String[]
+
+  Dim aVendor As New String[]
+  Dim sDir, sVendor As String
+
+  For Each sDir In aDir
+    If Not Exist(sDir) Then Continue
+    For Each sVendor In Dir(sDir, "*", gb.Directory)
+      If aVendor.Exist(sVendor) Then Continue
+      If Copies(sDir &/ sVendor, sName).Count Then aVendor.Add(sVendor)
+    Next
+  Next
+  Return aVendor.Sort()
+
+End
+
+'' The files <name>:<version>.gambas of a folder. The names are compared, not matched: a name may hold a [ or a *
+Private Sub Copies(sDir As String, sName As String) As String[]
+
+  Dim aFile As New String[]
+  Dim sFile As String
+
+  If Not IsDir(sDir) Then Return aFile
+  Try aFile = Dir(sDir, "*.gambas", gb.File)
+  For Each sFile In aFile.Copy()
+    If Not (sFile Begins sName & ":") Then aFile.Remove(aFile.Find(sFile))
+  Next
+  Return aFile.Sort()
+
+End
+
+Private Sub OneLibrary(aDir As String[], sVendor As String, sName As String, sVersion As String) As String
+
+  Dim sDir, sFile, sPath, sOut, sWarn As String
+  Dim cFirst As New Collection
+  Dim sTitle As String = sVendor &/ sName
+
+  For Each sDir In aDir
+    For Each sFile In Copies(sDir &/ sVendor, sName)
+      sPath = sDir &/ sVendor &/ sFile
+      sOut &= "\n  " & Details(sPath)
+      If Not cFirst.Exist(sFile) Then
+        cFirst[sFile] = sPath
+      Else If Not Same(cFirst[sFile], sPath) Then
+        sWarn &= "\nWARNING: " & sPath & " is not the same file as " & cFirst[sFile]
+      Endif
+    Next
+  Next
+  If Not sOut Then Return ""
+
+  If sVersion Then sTitle &= ", version " & sVersion
+  sOut = "Library " & sTitle & ", every copy found:" & sOut & "\n"
+  sOut &= "A script (Use \":" & sVendor &/ sName & ":" & sVersion & "\") loads:\n  " & ScriptLoads(sVendor, sName, sVersion) & "\n"
+  sOut &= "A project loads:\n  " & ProjectLoads(sVendor, sName, sVersion)
+  If sVendor = "westwood" And If ["gb.scripter", "sharedmem"].Exist(sName) Then
+    sOut &= "\ngsh itself always loads its own copy from:\n  " & Env["APPDIR"] &/ "/usr/lib/gambas3/westwood"
+  Endif
+  Return sOut & sWarn
+
+End
+
+Private Sub Same(sOne As String, sTwo As String) As Boolean
+
+  Dim bSame As Boolean
+
+  Try bSame = File.Load(sOne) = File.Load(sTwo)
+  Return bSame
+
+End
+
+'' As gb.scripter does: the version is the start of the file's version, and the last name in order wins
+Private Sub ScriptLoads(sVendor As String, sName As String, sVersion As String) As String
+
+  Dim sDir, sFile, sFound As String
+
+  For Each sDir In ScriptFolders(True)
+    For Each sFile In Copies(sDir &/ sVendor, sName)
+      If sFile Begins sName & ":" & sVersion Then sFound = sDir &/ sVendor &/ sFile
+    Next
+    If sFound Then Return sFound
+  Next
+  Return "none: no copy has this version"
+
+End
+
+'' As the interpreter does: the file's versions, <lowest>-<highest>, must meet the wanted ones, and the highest wins
+Private Sub ProjectLoads(sVendor As String, sName As String, sVersion As String) As String
+
+  Dim sDir, sFile, sFound As String
+  Dim aWant As Integer[] = [0, 99999999]
+  Dim aHave As Integer[]
+  Dim iBest As Integer
+
+  If sVersion Then aWant = Versions(sVersion)
+  For Each sDir In ProjectFolders()
+    iBest = -1
+    For Each sFile In Copies(sDir &/ sVendor, sName)
+      aHave = Versions(Mid(File.BaseName(sFile), Len(sName) + 2))
+      If aWant[1] < aHave[0] Or If aWant[0] > aHave[1] Then Continue
+      If aHave[0] <= iBest Then Continue
+      iBest = aHave[0]
+      sFound = sDir &/ sVendor &/ sFile
+    Next
+    If sFound Then Return sFound
+  Next
+  Return "none: no copy has this version"
+
+End
+
+'' "3.22-3.99" as numbers, lowest and highest; only the first two parts of a version count
+Private Sub Versions(sText As String) As Integer[]
+
+  Dim aEnd As New Integer[]
+  Dim sPart As String
+  Dim aPart As String[]
+  Dim iNumber As Integer
+
+  For Each sPart In Split(sText, "-")
+    aPart = Split(sPart & ".0", ".")
+    iNumber = 0
+    Try iNumber = CInt(aPart[0]) * 10000 + CInt(aPart[1])
+    aEnd.Add(iNumber)
+  Next
+  If aEnd.Count = 1 Then aEnd.Add(aEnd[0])
+  Return aEnd
 
 End
