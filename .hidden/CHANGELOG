@@ -1,3 +1,6 @@
+* Sun Dec 27 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 24 (1.8.5-24, 1.8.5-0ubuntu24): donut_gl script, installed in /usr/share/gsh/scripts: the donut of donut_gui drawn by the graphics card with an OpenGL shader, about 60 frames per second with little work for the processor. It needs gambas3-gb-opengl-glsl and gambas3-gb-gtk3-opengl or gambas3-gb-qt5-opengl
+
 * Sat Dec 26 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 23 (1.8.5-23, 1.8.5-0ubuntu23): bundles shmmem 2.4.3: a program that fails or is stopped no longer leaves the shared memory locked for the others, no variable is lost when names collide, no deadlocks between programs sharing a queue or list, and the first save makes ~/vars. Log out and in after the update
 

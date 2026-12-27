@@ -1,0 +1,300 @@
+#!/usr/bin/env -S gsh -u --
+' donut_gl: the spinning, colour shifting donut of donut_gui, drawn by the graphics card
+' Original Donut program by Andy Sloane
+' https://www.a1k0n.net/2011/07/20/donut-math.html
+'
+' Usage:  donut_gl
+'
+' donut_gui works out every pixel on the processor. Here the processor only sends the two angles and the
+' colour for each frame; a small program on the graphics card (a fragment shader) follows the line of sight
+' through each pixel until it meets the donut, then lights it as donut_gui does. The outline is smoothed by
+' looking eight times through the pixels it crosses. The drawing is always as sharp as the window.
+' Keys: Space pauses, F switches full screen, Escape or Q closes the window. Ctrl-C in the terminal or a kill
+' closes it too. The title shows the frames per second and the name of the graphics card; llvmpipe there
+' means there is none to use, and the processor does all the work.
+' Needs the gb.gui.opengl and gb.opengl.glsl components, OpenGL 3.1 or later and a Qt or GTK desktop.
+
+Use "gb.gui", "gb.signal", "gb.opengl", "gb.opengl.glsl", "gb.gui.opengl"
+
+' gb.opengl has no calls for vertex arrays: OpenGL wants one before it draws, even an empty one
+Extern glGenVertexArrays(Count As Integer, Names As Pointer) In "libGL:1"
+Extern glBindVertexArray(Name As Integer) In "libGL:1"
+Extern glDrawArrays(Mode As Integer, First As Integer, Count As Integer) In "libGL:1"
+
+' ---- Settings ----
+Private Const SpinA As Float = 2.1                      ' rotation speeds in radians per second
+Private Const SpinB As Float = 0.9
+Private Const HueSpeed As Float = 20.0                  ' degrees per second the hue drifts round the wheel
+Private Const FrameDelay As Integer = 16                ' milliseconds between frames, about 60 a second
+
+Private $hWin As Window
+Private $hArea As GLArea
+Private $hTimer As Timer
+Private $hCheck As Timer
+
+Private $iProgram As Integer                            ' the shaders, 0 until they are ready
+Private $iArray As Integer                              ' the vertex array
+Private $iTurn As Integer                               ' where their inputs are
+Private $iHue As Integer
+Private $iAspect As Integer
+Private $sCard As String
+Private $sProblem As String
+
+Private $bPaused As Boolean
+Private $fStart As Float
+Private $fPausedAt As Float
+Private $fRateStart As Float
+Private $iFrames As Integer
+
+Public Sub Main()
+
+  $hWin = New Window As "Win"
+  $hWin.Text = "donut_gl"
+  $hWin.Background = Color.Black
+  $hWin.Arrangement = Arrange.Fill
+  $hWin.Resize(640, 640)
+
+  $hArea = New GLArea($hWin) As "Area"
+
+  $fStart = Timer
+  $fRateStart = $fStart
+
+  $hTimer = New Timer As "Ticker"
+  $hTimer.Delay = FrameDelay
+  $hCheck = New Timer As "Check"
+  $hCheck.Delay = 3000
+
+  $hWin.Show()
+  $hArea.SetFocus()
+  $hTimer.Start()
+  $hCheck.Start()
+
+  Signal[Signal.SIGINT].Catch                           ' Ctrl-C in the terminal, kill: closed like the window
+  Signal[Signal.SIGTERM].Catch
+  Signal[Signal.SIGHUP].Catch
+  ' Main returns, the window keeps the program running until it is closed
+
+End
+
+Public Sub Application_Signal(iSignal As Integer)
+
+  If $hWin Then $hWin.Close()
+
+End
+
+Public Sub Win_Close()
+
+  $hTimer.Stop()
+  $hCheck.Stop()
+  Quit 0                                                ' the caught signals keep the event loop running
+
+End
+
+Public Sub Area_KeyPress()
+
+  Select Case Key.Code
+    Case Key.Escape, Asc("q"), Asc("Q")
+      $hWin.Close()
+    Case Asc("f"), Asc("F")
+      $hWin.FullScreen = Not $hWin.FullScreen
+    Case Key.Space
+      If $bPaused Then
+        $fStart += Timer - $fPausedAt                   ' carry on from the same angle
+        $fRateStart = Timer
+        $iFrames = 0
+        $hTimer.Start()
+      Else
+        $fPausedAt = Timer
+        $hTimer.Stop()
+      Endif
+      $bPaused = Not $bPaused
+      If $bPaused Then $hWin.Text = "donut_gl  paused  (Space to go on)"
+  End Select
+
+End
+
+Public Sub Ticker_Timer()
+
+  If $sProblem Then GiveUp($sProblem)
+  $hArea.Refresh()
+
+End
+
+'' Three seconds after the start: without OpenGL the area never opens
+Public Sub Check_Timer()
+
+  $hCheck.Stop()
+  If $iProgram = 0 Then GiveUp("this desktop gives no OpenGL 3.1 to draw with")
+
+End
+
+Private Sub GiveUp(sWhy As String)
+
+  $hTimer.Stop()
+  Error "donut_gl: "; sWhy; ". donut_gui draws the donut without OpenGL"
+  Quit 1
+
+End
+
+'' OpenGL is ready: the shaders are compiled, by the graphics driver
+Public Sub Area_Open()
+
+  Dim iProgram As Integer
+
+  $sCard = Gl.GetString(Gl.RENDERER)
+  If InStr($sCard, "(") Then $sCard = Trim(Left($sCard, InStr($sCard, "(") - 1))
+
+  iProgram = Gl.CreateProgram()
+  Gl.AttachShader(iProgram, MakeShader(Gl.VERTEX_SHADER, VertexSource()))
+  Gl.AttachShader(iProgram, MakeShader(Gl.FRAGMENT_SHADER, FragmentSource()))
+  Gl.LinkProgram(iProgram)
+  If Gl.GetProgramiv(iProgram, Gl.LINK_STATUS)[0] = 0 Then Error.Raise(Trim(Gl.GetProgramInfoLog(iProgram)))
+
+  $iTurn = Gl.GetUniformLocation(iProgram, "turn")
+  $iHue = Gl.GetUniformLocation(iProgram, "hue")
+  $iAspect = Gl.GetUniformLocation(iProgram, "aspect")
+
+  glGenVertexArrays(1, VarPtr($iArray))
+  $iProgram = iProgram
+
+Catch
+  If $sCard Then
+    $sProblem = "the graphics driver does not take the shaders: " & Error.Text
+  Else
+    $sProblem = "this desktop gives no OpenGL 3.1 to draw with"
+  Endif
+
+End
+
+Private Sub MakeShader(iKind As Integer, sSource As String) As Integer
+
+  Dim iShader As Integer = Gl.CreateShader(iKind)
+
+  Gl.ShaderSource(iShader, sSource)
+  Gl.CompileShader(iShader)
+  If Gl.GetShaderiv(iShader, Gl.COMPILE_STATUS)[0] = 0 Then Error.Raise(Trim(Gl.GetShaderInfoLog(iShader)))
+  Return iShader
+
+End
+
+'' One frame: the angles, the colour and the window's shape go to the graphics card, which does the rest
+Public Sub Area_Draw()
+
+  Dim fNow, fSide, fElapsed As Float
+
+  If $iProgram = 0 Then Return
+
+  fNow = Timer
+  If $bPaused Then fNow = $fPausedAt
+  fNow -= $fStart
+  fSide = Max(1, Min($hArea.Width, $hArea.Height))
+
+  glBindVertexArray($iArray)                            ' GTK uses one of its own between the frames
+  Gl.Disable(Gl.DEPTH_TEST)                             ' GTK turns it on, with a depth buffer it never clears
+  Gl.UseProgram($iProgram)
+  Gl.Uniform4f($iTurn, Cos(SpinA * fNow), Sin(SpinA * fNow), Cos(SpinB * fNow), Sin(SpinB * fNow))
+  Gl.Uniform1f($iHue, Frac(HueSpeed * fNow / 360))
+  Gl.Uniform2f($iAspect, $hArea.Width / fSide, $hArea.Height / fSide)
+  glDrawArrays(Gl.TRIANGLES, 0, 3)
+
+  If $bPaused Then Return
+  Inc $iFrames
+  fElapsed = Timer - $fRateStart
+  If fElapsed >= 1.0 Then
+    $hWin.Text = "donut_gl  " & Format($iFrames / fElapsed, "0.0") & " fps  " & $sCard & "  (Space F Esc)"
+    $iFrames = 0
+    $fRateStart = Timer
+  Endif
+
+End
+
+'' One triangle larger than the window, so every pixel is drawn once. at: 0, 0 in the middle of the window and
+'' 1 at the nearer edges
+Private Sub VertexSource() As String
+
+  Return "#version 140\n" &
+    "uniform vec2 aspect;\n" &
+    "out vec2 at;\n" &
+    "void main() {\n" &
+    "  vec2 corner = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);\n" &
+    "  at = corner * aspect;\n" &
+    "  gl_Position = vec4(corner, 0.0, 1.0);\n" &
+    "}\n"
+
+End
+
+'' Run for every pixel. The donut lies still round its y axis, the viewer and the light are turned instead: a
+'' step along the line of sight is as long as the distance to the donut, so it never goes through it
+Private Sub FragmentSource() As String
+
+  Dim s As String = "#version 140\n"
+
+  s &= "in vec2 at;\n"
+  s &= "out vec4 colour;\n"
+  s &= "uniform vec4 turn;  // cos A, sin A, cos B, sin B\n"
+  s &= "uniform float hue;\n"
+  s &= "const float R1 = 1.0;  // tube radius\n"
+  s &= "const float R2 = 2.0;  // distance from the centre to the tube\n"
+  s &= "const float K2 = 5.0;  // distance from the viewer\n"
+  s &= "const float K1 = K2 * 3.0 / (4.0 * (R1 + R2));  // the donut fills about 3/4 of the smaller side\n"
+  s &= "const float SPREAD = 50.0 / 360.0;  // of the hue, from the darkest to the brightest shade\n"
+  s &= "\n"
+  s &= "float far(vec3 p) {  // from the donut's surface\n"
+  s &= "  return length(vec2(length(p.xz) - R2, p.y)) - R1;\n"
+  s &= "}\n"
+  s &= "\n"
+  s &= "vec3 paint(float light) {  // dim: dark and saturated, bright: light and pale\n"
+  s &= "  float f = clamp(light / sqrt(2.0), 0.0, 1.0);\n"
+  s &= "  vec3 wheel = clamp(abs(fract(hue + f * SPREAD + vec3(0.0, 2.0, 1.0) / 3.0) * 6.0 - 3.0) - 1.0, 0.0, 1.0);\n"
+  s &= "  return (0.15 + 0.85 * f) * mix(vec3(1.0), wheel, 1.0 - 0.6 * f * f);\n"
+  s &= "}\n"
+  s &= "\n"
+  s &= "vec3 look(vec2 to, vec3 eye, vec3 lamp, mat3 turned, float pixel, out bool edge) {\n"
+  s &= "  vec3 ray = normalize(vec3(to / K1, 1.0)) * turned;\n"
+  s &= "  float b = dot(eye, ray);\n"
+  s &= "  float ball = b * b - K2 * K2 + (R1 + R2) * (R1 + R2) * 1.03;\n"
+  s &= "  edge = false;\n"
+  s &= "  if (ball < 0.0) return vec3(0.0);  // past the ball the donut fits in\n"
+  s &= "  float t = -b - sqrt(ball);\n"
+  s &= "  float end = -b + sqrt(ball);\n"
+  s &= "  float before = 1000.0;\n"
+  s &= "  for (int i = 0; i < 100 && t < end; i++) {\n"
+  s &= "    vec3 p = eye + ray * t;\n"
+  s &= "    float d = far(p);\n"
+  s &= "    float size = pixel * t;  // of a pixel, at this distance\n"
+  s &= "    if (d < size * 0.05) {\n"
+  s &= "      vec3 ring = vec3(p.x, 0.0, p.z) * (R2 / length(p.xz));\n"
+  s &= "      vec3 normal = normalize(p - ring);\n"
+  s &= "      float facing = dot(normal, ray);\n"
+  s &= "      if (facing * facing < 3.0 * size) edge = true;\n"
+  s &= "      return paint(dot(normal, lamp));\n"
+  s &= "    }\n"
+  s &= "    if (d > before && before < size) edge = true;  // it went by within a pixel\n"
+  s &= "    before = d;\n"
+  s &= "    t += d;\n"
+  s &= "  }\n"
+  s &= "  return vec3(0.0);\n"
+  s &= "}\n"
+  s &= "\n"
+  s &= "void main() {\n"
+  s &= "  float cA = turn.x, sA = turn.y, cB = turn.z, sB = turn.w;\n"
+  s &= "  mat3 turned = mat3(cB, sB, 0.0,  -cA * sB, cA * cB, sA,  sA * sB, -sA * cB, cA);\n"
+  s &= "  vec3 eye = vec3(0.0, 0.0, -K2) * turned;\n"
+  s &= "  vec3 lamp = vec3(0.0, 1.0, -1.0) * turned;\n"
+  s &= "  float step1 = abs(dFdy(at.y));\n"
+  s &= "  bool edge, ignored;\n"
+  s &= "  vec3 sum = look(at, eye, lamp, turned, step1 / K1, edge);\n"
+  s &= "  if (edge) {\n"
+  s &= "    sum = vec3(0.0);\n"
+  s &= "    for (int i = 0; i < 8; i++) {\n"
+  s &= "      vec2 off = (vec2(float(i), float((i * 3) % 8)) + 0.5) / 8.0 - 0.5;\n"
+  s &= "      sum += look(at + off * step1, eye, lamp, turned, step1 / K1, ignored);\n"
+  s &= "    }\n"
+  s &= "    sum /= 8.0;\n"
+  s &= "  }\n"
+  s &= "  colour = vec4(sum, 1.0);\n"
+  s &= "}\n"
+
+  Return s
+
+End

@@ -3058,6 +3058,33 @@ Ctrl-C in the terminal, or a kill, closes it too. The title shows the time a
 frame takes and the frames per second. donut_gui needs the gb.gui component
 and a Qt or GTK one, as varwatch_gui does.
 
+### donut_gl: the Donut Drawn by the Graphics Card
+
+donut_gl draws the donut of donut_gui with OpenGL. donut_gui works out every
+pixel on the processor and keeps one core busy; donut_gl sends the graphics
+card two angles and a colour for each frame, and a small program there, a
+fragment shader, does the rest. It draws about 60 frames per second, always as
+sharp as the window:
+
+```
+/usr/share/gsh/scripts/donut_gl &
+```
+
+In the window:
+
+- Space pauses and goes on
+- `F` switches full screen on and off
+- Escape or `Q` closes the window
+
+Ctrl-C in the terminal, or a kill, closes it too. The title shows the frames
+per second and the name of the graphics card. If the name is llvmpipe there is
+no graphics card to use, as in many virtual machines: the processor then does
+all the work, on several cores, and donut_gui is the lighter one.
+
+donut_gl needs OpenGL 3.1 or later, and the gb.gui.opengl and gb.opengl.glsl
+components: on Ubuntu and Debian install `gambas3-gb-opengl-glsl` and
+`gambas3-gb-gtk3-opengl`, or `gambas3-gb-qt5-opengl` on a Qt desktop.
+
 ### Job control
 
 Job control allows the user to keep track of jobs executing in
