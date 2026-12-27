@@ -503,7 +503,7 @@ Private Sub RunCompiledScript()
     Dim bCompileError As Boolean = False
     For Each err As CompileErrorMsg In ScriptCompileErrors
         bCompileError = True
-        Error err.text
+        Error err.ScriptText()                      ' names the script and its line, not the generated module
     Next
     If bCompileError Then Quit 1
 
