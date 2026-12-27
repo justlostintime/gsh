@@ -1,0 +1,215 @@
+' Gambas class file
+
+'' Leads a compile error of a program made by gsh back to the line of the script it came from
+''
+'' gsh rewrites each script line and puts lines of its own and the used subs around them, so the compiler's line
+'' numbers mean nothing to the user. While a script is read, each line added to the program is noted here with its
+'' place in the script (Note). The program's text goes through many hands before it is compiled, so it carries no
+'' marks: Where finds the noted lines in it again, in order, and only when there is an error.
+''
+'' There is one LineMap for each program built. It takes the lines noted since the last one.
+
+Static Public ScriptFile As String               ' the script file being read, "" for anything else
+Static Public LinesRead As Integer               ' its lines read so far
+Static Public Start As Integer                   ' the line the current statement began on, 0 when it is not from a file
+Static Public LinkedLines As Integer[]           ' PreProcBuffer's last text: the line of the source for each of its lines
+
+Static Private $aText As New String[]            ' the lines noted
+Static Private $aLine As New Integer[]           ' and their places
+Static Private $cKept As New Collection          ' a sub, class or struct a script defined -> [its file, its text, its lines]
+
+Static Private $aSub As Variant[]                ' the sub or class being compiled: [name, lines, file]
+
+Private $sFile As String
+Private $aMyText As String[]
+Private $aMyLine As Integer[]
+Private $aPart As New Variant[]                  ' [offset in the program, in its first part, name, lines, file]
+Private $iFirstLen As Integer                    ' the length of the program's first part
+
+'' Begin to read a script file. Returns what Restore needs to go on with the one before
+Static Public Sub Open(sFile As String) As Variant[]
+
+    Dim aSaved As Variant[] = [ScriptFile, LinesRead, Start]
+
+    ScriptFile = sFile
+    LinesRead = 0
+    Start = 0
+    Return aSaved
+
+End
+
+Static Public Sub Restore(aSaved As Variant[])
+
+    ScriptFile = aSaved[0]
+    LinesRead = aSaved[1]
+    Start = aSaved[2]
+
+End
+
+'' The text sText, made from the current statement, was added to the program
+Static Public Sub Note(sText As String)
+
+    If Start = 0 Or If ScriptFile = "" Then Return
+    For Each sLine As String In Split(sText, "\n")
+        If Trim(sLine) = "" Then Continue
+        $aText.Add(Plain(sLine))
+        $aLine.Add(Start)
+    Next
+
+End
+
+'' A script defined the sub, class or struct sName: it is compiled later, into the programs that use it
+Static Public Sub Keep(sName As String, sText As String)
+
+    If ScriptFile = "" Then
+        $cKept.Remove(sName)
+    Else
+        $cKept[sName] = [ScriptFile, sText, Match(sText, $aText, $aLine)]
+    Endif
+
+End
+
+'' Spaces around a line and the & of a background line are taken off on the way
+Static Private Sub Plain(sLine As String) As String
+
+    sLine = Trim(sLine)
+    If sLine Ends "&" Then sLine = RTrim(Left(sLine, -1))
+    Return sLine
+
+End
+
+'' For each line of sText its place: the noted lines are looked for in order, 0 for a line that is not one of them
+Static Private Sub Match(sText As String, aText As String[], aLine As Integer[]) As Integer[]
+
+    Dim aFound As New Integer[]
+    Dim iNext, iPos As Integer
+
+    For Each sLine As String In Split(sText, "\n")
+        iPos = -1
+        If Trim(sLine) <> "" Then iPos = aText.Find(Plain(sLine), 0, iNext)
+        If iPos < 0 Then
+            aFound.Add(0)
+        Else
+            aFound.Add(aLine[iPos])
+            iNext = iPos + 1
+        Endif
+    Next
+    Return aFound
+
+End
+
+Public Sub _new()
+
+    $sFile = ScriptFile
+    $aMyText = $aText
+    $aMyLine = $aLine
+    $aText = New String[]
+    $aLine = New Integer[]
+
+End
+
+'' The sub, class or struct sName with the source sSource was put into the program at iOffset, in its first part or not
+Public Sub Linked(sName As String, sSource As String, iOffset As Integer, bFirst As Boolean)
+
+    Dim aPlace As Variant[] = Places(sName, sSource, LinkedLines)
+
+    $aPart.Add([iOffset, bFirst, sName, aPlace[0], aPlace[1]])
+
+End
+
+'' The places of the lines PreProcBuffer made from sSource: in the script that defined it, else in the sub itself
+Static Private Sub Places(sName As String, sSource As String, aMade As Integer[]) As Variant[]
+
+    Dim aKept As Variant[] = $cKept[sName]
+    Dim aLine As New Integer[]
+    Dim aPlace As Integer[]
+
+    If Not aKept Then Return [aMade, ""]
+    If aKept[1] <> sSource Then Return [aMade, ""]           ' changed since, or another one of this name
+    aPlace = aKept[2]
+    For Each i As Integer In aMade
+        If i <= aPlace.Count Then
+            aLine.Add(aPlace[i - 1])
+        Else
+            aLine.Add(0)
+        Endif
+    Next
+    Return [aLine, aKept[0]]
+
+End
+
+'' The sub or class sName with the source sSource is compiled next. aMade: LinkedLines, as PreProcBuffer left it for it
+Static Public Sub Compiling(sName As String, sSource As String, aMade As Integer[])
+
+    Dim aPlace As Variant[] = Places(sName, sSource, aMade)
+
+    $aSub = [sName, aPlace[0], aPlace[1]]
+
+End
+
+'' Where line iLine of the class file sText made from that sub or class comes from, "" when it is not known. Its own
+'' lines are the last ones of the file: what SubCls puts before them, or takes out there, does not move them from the end
+Static Public Sub InClass(sText As String, iLine As Integer, bClass As Boolean) As String
+
+    Dim aPlace As Integer[]
+    Dim iPos As Integer
+
+    If Not $aSub Then Return ""
+    aPlace = $aSub[1]
+    iPos = aPlace.Count - (Split(sText, "\n").Count - 1 - iLine)
+    If Not bClass Then iPos += 2                              ' the empty line and system_break after a sub
+    If iPos < 1 Or If iPos > aPlace.Count Then Return ""
+    If aPlace[iPos - 1] = 0 Then Return ""
+    If $aSub[2] Then Return File.Name($aSub[2]) & ":" & CStr(aPlace[iPos - 1])
+    Return Replace($aSub[0], ".", " ") & ":" & CStr(aPlace[iPos - 1])
+
+End
+
+'' A struct of the script, written into the first part as it is
+Public Sub Struct(sText As String, iOffset As Integer)
+
+    Dim aKept As Variant[] = $cKept[sText]
+
+    If aKept Then $aPart.Add([iOffset, True, "", aKept[2], aKept[0]])
+
+End
+
+'' The first part, iLen long, was put before the rest
+Public Sub Join(iLen As Integer)
+
+    $iFirstLen = iLen
+
+End
+
+'' The script's own lines sText were put into the program at iOffset
+Public Sub Body(sText As String, iOffset As Integer)
+
+    $aPart.Add([iOffset, True, "", sText, $sFile])
+
+End
+
+'' Where line iLine of the program sProgram comes from: "script:line", "sub name:line", or "" when it is not known
+Public Sub Where(sProgram As String, iLine As Integer) As String
+
+    Dim aPlace As Integer[]
+    Dim iFirst, iOffset As Integer
+
+    For Each aPart As Variant[] In $aPart
+        iOffset = aPart[0]
+        If Not aPart[1] Then iOffset += $iFirstLen
+        iFirst = Split(Left(sProgram, iOffset), "\n").Count              ' the program line the part begins on
+        If iOffset = 0 Then iFirst = 1
+        If iLine < iFirst Then Continue
+        If TypeOf(aPart[3]) = gb.String Then
+            aPlace = Match(aPart[3], $aMyText, $aMyLine)
+        Else
+            aPlace = aPart[3]
+        Endif
+        If iLine - iFirst >= aPlace.Count Then Continue
+        If aPlace[iLine - iFirst] = 0 Then Return ""
+        If aPart[4] Then Return File.Name(aPart[4]) & ":" & CStr(aPlace[iLine - iFirst])
+        Return Replace(aPart[2], ".", " ") & ":" & CStr(aPlace[iLine - iFirst])
+    Next
+    Return ""
+
+End

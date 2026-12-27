@@ -307,8 +307,16 @@ Public Function CompileIt(sname As String, SourceFile As String, Optional Compil
     Endif
 
 Catch
-    Dim s As String[] = Split(Error.text, ":", "", True)
-    Dim emsg As String = "\n\x1b[33mCompiler Error - " & Error.Text & " \x1b[0m " & If(s.count < 3, Error.where, "")
+    Dim sText As String = Error.Text
+    Dim sPlace As String = Error.Where
+    Dim sWhere As String
+    Dim s As String[] = Split(sText, ":", "", True)
+    If s.Count > 4 And If s[0] = sName & ".class" Then         ' class:line:column: error: message
+        Try sWhere = LineMap.InClass(SourceFile, CInt(s[1]), IsClass)
+        If sWhere <> "" Then sText = sWhere & ": " & Trim(s.Copy(4, s.Count - 4).Join(":"))
+    Endif
+    Dim emsg As String = "\n\x1b[33mCompiler Error - " & sText & " \x1b[0m "
+    If s.count < 3 Then emsg &= sPlace
     Error emsg
     If Not compileonly And cObject.iFirstDef Then SubsAndClasses.Remove(cname)
     If s.count > 2 Then

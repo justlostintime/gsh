@@ -13,6 +13,7 @@ Public Sub _call(cmd As String) As Boolean
     Dim oldAppSource As File = gsh.AppSource
     Dim fPath As String
     Dim SavedScope As Variant[] = Null
+    Dim SavedLines As Variant[] = LineMap.Open("")
 
     cmd = Trim(Replace(cmd, "\"", ""))
 
@@ -37,12 +38,14 @@ Public Sub _call(cmd As String) As Boolean
     Try gsh.AppSource = Open fpath For Read
     If Error Then
         Error ("Error : Gsh script: "); cmd; " -  "; Error.text
+        LineMap.Restore(SavedLines)
         gsh.appSource = oldAppSource
         gsh.Source = OldSource
         gsh.CommandMode = OldCommandMode
         Return False
     Else
         SavedScope = gsh.ScriptScopeStart(fpath)        ' subs defined by this script are freed when it ends
+        LineMap.Open(fpath)
         Dim SaveQueue As String[] = gsh.ReadQueue.Copy()
         gsh.ReadQueue.clear()
         While gsh.IfReader(["QUIT"])
@@ -54,6 +57,7 @@ Public Sub _call(cmd As String) As Boolean
     Endif
 
     Close gsh.AppSource
+    LineMap.Restore(SavedLines)
     gsh.appSource = oldAppSource
     gsh.Source = OldSource
     gsh.CommandMode = OldCommandMode
@@ -61,6 +65,7 @@ Public Sub _call(cmd As String) As Boolean
 
 Catch
 
+    LineMap.Restore(SavedLines)
     If SavedScope Then Try gsh.ScriptScopeEnd(SavedScope)
     Close gsh.AppSource
     gsh.appSource = oldAppSource

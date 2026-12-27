@@ -360,7 +360,8 @@ ClassesToLoad As String[] = [
     "FindScript",
     "VerifyFileType",
     "texthighlighter",
-    "HereDoc"
+    "HereDoc",
+    "LineMap"
 ]
 
 ' Public Sub mycreen_resize()
@@ -717,6 +718,7 @@ Private Sub CompileBuffer(sym As String, buffer As String, Optional componly As 
 
     proc = PreProcBuffer(buffer, False, True)
     If IsNull(proc) Then Return False
+    Dim aMade As Integer[] = LineMap.LinkedLines
 
     Dim AlreadyLinked As New String[]
 
@@ -765,6 +767,7 @@ Private Sub CompileBuffer(sym As String, buffer As String, Optional componly As 
     StructTable.Clear()
     ExternTable.Clear()
 
+    LineMap.Compiling(Lower(sym), buffer, aMade)
     SubCls.CompileIt(Lower(sym), FinalProgram, componly, ExtraClasses)
 
     UseTable.Clear()
@@ -1158,6 +1161,7 @@ Public Sub Main()
         Endif
 
         ScriptScopeStart(runcmder)      ' subs defined by this script get unique names, freed in ExitProgram
+        LineMap.Open(runcmder)
 
         ' A script stops at its first gsh error (parse, compile or Gambas run time error),
         ' a command that only returns a non zero exit code does not stop it
@@ -1924,6 +1928,8 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
 
     ''Debug "Execute the program"
 
+    Dim hMap As New LineMap                 ' the lines read for this program, to name them in a compile error
+
     If Trim(ExecBuffer) = "" Then Return
     If Right(ExecBuffer, 2) = "&\n" Then
         NoWait = True
@@ -2010,7 +2016,12 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
             'Print "Inserting "; linktable[linktable.first]
             If Not AlreadyLinked.Exist(LinkTable.First) Then
                 AlreadyLinked.Add(LinkTable.first)
-                If Left(linktable.first, 6) == "class." Or If Left(linktable.first, 7) == "struct." Then
+                Dim sLinked As String = linktable.first
+                Dim sSource As String = linktable[sLinked]
+                Dim bFirst As Boolean = Left(sLinked, 6) == "class." Or Left(sLinked, 7) == "struct."
+                Dim iOffset As Integer = Len(Program)
+                If bFirst Then
+                    iOffset = Len(ProgPart1)
                     Try ProgPart1 &= PreProcBuffer(linktable[linktable.first], True, True)
                 Else
                     Try Program &= PreProcBuffer(linktable[linktable.first], False, True)
@@ -2018,6 +2029,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
                 If Error Then
                     Error.Raise(Error.text)
                 Endif
+                hMap.Linked(sLinked, sSource, iOffset, bFirst)
             Endif
             linktable.Remove(linktable.first)
         Wend
@@ -2044,6 +2056,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
 
         ProgPart1 &= "\nPublic system_break As Boolean\n"         ' subs check it, Ctrl-C ends a generated program itself
         For Each sinsert In StructTable
+            hMap.Struct(sinsert, Len(ProgPart1))
             ProgPart1 &= sInsert & "\n"
         Next
 
@@ -2057,6 +2070,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         ExternTable = New String[]
         CompilerDirectiveTable.Clear()
 
+        hMap.Join(Len(ProgPart1))
         Program = ProgPart1 & Program
         ' a background program has its own file: the next line wrote the shared one before gbs3 had read it,
         ' and the job ran that line instead. gsh deletes it once ScripterExecute has compiled it, gbr3 does not
@@ -2085,6 +2099,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         Else
             Program &= "Public Sub Main()\n" & "try chdir(env[\"PWD\"])\n" & sIntSignal & "\nsignal[15].catch\nsignal[13].ignore\nSharedMem.BeginNamed(\"" & DefaultSharedMem & "\"," & BlockSize & ")\nwith Sharedmem\n"
         Endif
+        hMap.Body(ExecBuffer, Len(Program))
         Program &= ExecBuffer
         ' temp remove quit with value, it really needs it though
         Program &= "end with\nSharedMem.end()\n'error \"end of script\";;process.lastvalue\nsignal[2].reset\n"
@@ -2116,7 +2131,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
                 Try LastStatus = CInt(CompileResult)          ' the program ends with quit process.lastvalue, a compile error is not 0
                 CheckScriptError()
                 If compileResult <> 0 Then
-                    ReportCompileErrors(program)
+                    ReportCompileErrors(program, hMap)
                 Else If jobctl Then
                     Error "Start="; Format(RunningProcessStart, "mm/dd/yyyy hh:nn:ss.uu"), "End="; Format(Now, "mm/dd/yyyy hh:nn:ss.uu"), "Duration="; Format((Now - RunningProcessStart) * 86400, "0.000"); "s"
                 Endif
@@ -2135,7 +2150,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
             Dim vJob As Variant = ScripterExecute(File.Name(ScriptName), program, [], cmdLineParameters, True)
             Try Kill ScriptName                                     ' compiled by now, the job does not need it
             If TypeOf(vJob) <> gb.Object Or If Not (vJob Is Process) Then
-                ReportCompileErrors(program)                       ' a compile error, reported like a foreground line
+                ReportCompileErrors(program, hMap)                 ' a compile error, reported like a foreground line
                 If Not ScriptErrorFound Then
                     ScriptErrorFound = True
                     Error "Gsh Error : background program did not start, code "; vJob
@@ -2170,12 +2185,18 @@ Catch
 
 End
 
-Private Sub ReportCompileErrors(program As String)      ' the compile errors of the last ScripterExecute, with hints
+Private Sub ReportCompileErrors(program As String, hMap As LineMap)      ' the compile errors of the last ScripterExecute, with hints
 
     Dim sKeywordHint As String = ""
+    Dim sWhere As String
     For Each err As CompileErrorMsg In ScriptCompileErrors
         ScriptErrorFound = True             ' only a compile error, compileResult is also the exit code of a command
-        Print err.text
+        sWhere = hMap.Where(program, err.ScriptLine)
+        If sWhere <> "" And If err.Message <> "" Then
+            Print sWhere; ": "; err.Message                       ' the line of the script, or of a sub it uses
+        Else
+            Print err.text
+        Endif
         If sKeywordHint = "" Then sKeywordHint = KeywordCommandHint(program, err.LineNumber)
     Next
     Dim sGroupHint As String = CommandGroupHint(program)
@@ -2258,13 +2279,18 @@ Public Sub PreProcBuffer(Proc As String, Optional IsClass As Boolean = False, Do
     Dim OldDoAlias As New Boolean[]
     Dim OldNoPreProcess As New Boolean[]
     Dim finalbuf As String = ""
+    Dim aLine As New Integer[]                      ' for LineMap: the line of Proc each line of finalbuf comes from
+    Dim iLine As Integer
+    Dim sNew As String
     ''Debug "enter preprocbuffer"
-    plist = Split(proc, "\n", "", True)
+    plist = Split(proc, "\n")
 
     OldDoAlias.Push(DoAliasX)
     OldNoPreProcess.Push(NoPreProcess)
 
     For Each s As String In plist
+        Inc iLine
+        If s = "" Then Continue
         ' Debug "--> " & s
         If s == "'noalias" Then
             DoAliasX = False
@@ -2284,15 +2310,20 @@ Public Sub PreProcBuffer(Proc As String, Optional IsClass As Boolean = False, Do
 
         If s <> "" Then
             If NoPreProcess = False Then
-                finalbuf &= preprocesses(s, IsClass) & "\n"
+                sNew = preprocesses(s, IsClass) & "\n"
             Else
-                finalbuf &= s & "\n"
+                sNew = s & "\n"
             Endif
+            finalbuf &= sNew
+            For i As Integer = 2 To Split(sNew, "\n").Count
+                aLine.Add(iLine)
+            Next
         Endif
     Next
 
     DoAliasX = OldDoAlias.first
     NoPreProcess = OldNoPreProcess.first
+    LineMap.LinkedLines = aLine
     Return finalbuf
 
 Catch
@@ -2700,6 +2731,7 @@ Public Sub ReadFile() As String
     If Error Then
         Return "QUIT"
     Endif
+    Inc LineMap.LinesRead
     Wait 0
     Return theBuffer
 Catch
@@ -2755,6 +2787,7 @@ Public Sub ReadRawLine() As String
                 RawEof = True
             Else
                 Line Input #AppSource, sLine
+                Inc LineMap.LinesRead
             Endif
         Case "BUFFER"
             If ReadFromBuffer_buffer.Count = 0 Then
@@ -2782,6 +2815,7 @@ Public Sub Reader(EndBlk As String[]) As String
     If DoTrace Then Error "(Trace "; Now; ") ";; "Source input="; source
     If ReadQueue.count = 0 Then
 restart_read:
+        LineMap.Start = 0                       ' only a line of a file has a place
         Select Case source
 
             Case "BUFFER"
@@ -2821,6 +2855,7 @@ restart_read:
                 Do
                     sinBuffer = Trim(ReadFile())
                 Loop Until sinBuffer <> ""
+                LineMap.Start = LineMap.LinesRead
                 'InBuffer = Trim(InBuffer)
                 If sInBuffer = "QUIT" And If Not IsEndLine(sinBuffer, EndBlk) Then
                     Error.raise("Error reading File UNEXPECTED EOF , Wanted " & EndBlk.Join(" or "))
@@ -3123,6 +3158,7 @@ Public Sub IfReader(EndBlk As String[]) As Boolean
             Return True
         Endif
 
+        Dim iStart As Integer = LineMap.Start           ' a line continued with \ is known by its first line
         multipart = IIf(InStr(InBuffer, ":;") > 0, True, False)
 
         While Right(inbuffer, 1) = "\\"                 ' allow line to be continued with a \ at the end of the line
@@ -3132,6 +3168,7 @@ Public Sub IfReader(EndBlk As String[]) As Boolean
             If Not Multipart Then multipart = IIf(InStr(segment, ":;") > 0, True, False)
             inbuffer &= segment
         Wend
+        LineMap.Start = iStart
 
         If Not Multipart Then original = Inbuffer
 
@@ -3191,6 +3228,7 @@ Public Sub IfReader(EndBlk As String[]) As Boolean
 
         If HTypes[0] = Highlight.Help And If NoPreProcess Then    ' a '' or ''' line in a sub or class being defined :
             ExecBuffer &= Trim(InBufferRaw) & "\n"                 ' keep it in the source, help reads it from there
+            LineMap.Note(Trim(InBufferRaw))
             Return True
         Endif
         If HTypes[0] = Highlight.Comment Or If HTypes[0] = Highlight.Help Then Return True
@@ -3218,6 +3256,8 @@ Public Sub IfReader(EndBlk As String[]) As Boolean
         If newCmdLine = "" Then Return True
 
         ExecBuffer &= newCmdLine & "\n"
+        LineMap.Start = iStart                                      ' building the line can have read other scripts
+        LineMap.Note(newCmdLine)
 
         If EndsBlock(InBufParse, EndBlk) Then                ' the line is one of the endings of this block
             If EndBlk.Count = 1 And If EndBlk[0] = "QUIT" Then QuitValue = QuitCode(InBufParse)
@@ -3360,6 +3400,7 @@ StartAgain:
                                 Endif
                             Endif
 
+                            If AutoCompile Then LineMap.Note(ExecBuffer)         ' the Sub line as it is now, renamed
                             NoPreProcess = True
                             doAlias = False
                             DoBlock(["END"])
@@ -3368,6 +3409,7 @@ StartAgain:
 
                             If AutoCompile Then
                                 SharedMem[Lower(LastElement)] = Trim(ExecBuffer)
+                                LineMap.Keep(Lower(LastElement), Trim(ExecBuffer))
                                 ExecBuffer = ""
                             Endif
 
@@ -3418,6 +3460,7 @@ StartAgain:
                             NoPreProcess = False
                             AutoCompile = True
                             SharedMem[LastElement] = ExecBuffer
+                            LineMap.Keep(LastElement, ExecBuffer)
                             ExecBuffer = ""
 
                             If Not bSingleUse Then SharedMem.Sync(".", DefaultImageName)
@@ -3433,6 +3476,8 @@ StartAgain:
                         DoBlock(["END STRUCT"])
                         StructTable.Add("Public " & execbuffer)
                         sharedmem["struct." & Lower(StructName)] = "Public " & execbuffer
+                        LineMap.Keep("struct." & Lower(StructName), "Public " & execbuffer)
+                        LineMap.Keep("Public " & execbuffer, "Public " & execbuffer)      ' StructTable has only the text
                         execbuffer = oldexec
 
                     Case "REPEAT"
