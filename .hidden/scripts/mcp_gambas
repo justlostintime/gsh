@@ -457,22 +457,15 @@ Private Sub ScriptPath() As String
 
 End
 
-'' The check itself, in a process of its own: gb.scripter prints messages too, here they do no harm. The compiler
-'' gets the script without its empty, #! and Use lines, after two lines of its own: aReal has each line's place in the file
+'' The check itself, in a process of its own: gb.scripter prints messages too, here they do no harm. An error can be in
+'' a file the script includes: then that file is named
 Private Sub CheckHere(sPath As String)
 
-  Dim aLine As String[] = Split(File.Load(sPath), "\n", "", False, True)
-  Dim sLine, sText As String
+  Dim sText, sName, sSource As String
+  Dim aLine As String[]
   Dim hError As Variant
   Dim iLine, iErrors As Integer
-  Dim aReal As Integer[] = [0, 0, 0]
   Dim aSeen As New String[]
-
-  For Each sLine In aLine
-    Inc iLine
-    If Not Trim(sLine) Or If sLine Begins "#!" Or If LCase(Trim(sLine)) Begins "use " Then Continue
-    aReal.Add(iLine)
-  Next
 
   Try ScripterRun(sPath, ["-b"])
   For Each hError In ScriptCompileErrors
@@ -481,15 +474,19 @@ Private Sub CheckHere(sPath As String)
     If aSeen.Exist(sText) Then Continue
     aSeen.Add(sText)
     Inc iErrors
-    iLine = 0
-    Try iLine = hError.LineNumber
-    If InStr(sText, "error: ") Then sText = Mid(sText, InStr(sText, "error: ") + 7)
-    If iLine > 0 And If iLine <= aReal.Max Then iLine = aReal[iLine]
-    If iLine > 0 And If iLine <= aLine.Count Then
-      Print "line "; iLine; ": "; sText; "\n    "; Trim(aLine[iLine - 1])
-    Else
+    iLine = hError.ScriptLine
+    If iLine = 0 Then
       Print sText
+      Continue
     Endif
+    sName = File.Name(hError.ScriptFile)
+    sText = Mid(hError.ScriptText(), Len(sName & ":" & CStr(iLine) & ": ") + 1)
+    If sName <> File.Name(sPath) Then Print sName; ", ";
+    Print "line "; iLine; ": "; sText
+    sSource = ""
+    Try sSource = File.Load(hError.ScriptFile)
+    aLine = Split(sSource, "\n")
+    If iLine <= aLine.Count Then Print "    "; Trim(aLine[iLine - 1])
   Next
   Flush
   If iErrors Then Quit 1
