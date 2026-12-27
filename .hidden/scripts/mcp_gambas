@@ -1,0 +1,672 @@
+#!/usr/bin/env -S gsh -u --
+'' mcp_gambas: an MCP server for Gambas: an AI program checks, looks up, runs and builds Gambas code with it
+''' MCP, the Model Context Protocol, is an open standard: an AI program that speaks it starts this script and gets
+''' four tools. Requests and answers are JSON, one per line, over standard input and output. The example mcp_desktop
+''' is a shorter server, to learn from.
+'''
+'''   gambas_check   compiles a script or a project without running it, and gives the errors with their lines
+'''   gambas_class   looks up a class: its real methods, properties, events and constants, with their arguments
+'''   gambas_run     runs gsh or gbs3 code, a script, a project, a compiled program or an expression
+'''   gambas_build   compiles a project with gbc3, and makes its one-file program with gba3 when asked
+'''
+''' To use it with Claude Code:
+'''   claude mcp add gambas -- /usr/share/gsh/scripts/mcp_gambas
+'''
+''' Take care: gambas_run runs whatever the AI writes, as you, with all your rights: your files, your programs,
+''' the network. Add this server only to an AI program that asks you before it uses a tool, or you trust as much
+''' as with a terminal. gsh shell lines run with a private copy of the shared memory (gsh -S), a script with a Main
+''' sub does not.
+'''
+''' A program is stopped after 30 seconds, or the time asked for, up to 600; its output is cut at 100000 letters.
+'''
+''' mcp_gambas --check FILE checks one script by hand. Needs gb.util.web; gbs3, gbc3 and gba3 for their own parts
+''' (gambas3-script and gambas3-dev-tools on Ubuntu and Debian).
+''' More about MCP: https://modelcontextprotocol.io
+
+Use ":westwood/gb.scripter:", "gb.util", "gb.util.web"
+
+Private Const InfoFolder As String = "/usr/share/gambas3/info"
+Private Const MostText As Integer = 100000              ' letters of a program's output
+Private Const DefaultSeconds As Integer = 30
+Private Const MostSeconds As Integer = 600
+
+Private $sDir As String                                 ' for code that comes as text
+Private $bFailed As Boolean                             ' the tool's answer is an error
+
+Public Sub Main()
+
+  Dim sLine As String
+
+  If Args.Count = 3 And If Args[1] = "--check" Then
+    CheckHere(Args[2])
+    Return
+  Endif
+
+  $sDir = Temp$("mcp")
+  Mkdir $sDir
+  While Not Eof(File.In)
+    Line Input #File.In, sLine
+    If Trim(sLine) Then Answer(sLine)
+  Wend
+
+End
+
+' ---------------------------------------------------------------- the protocol
+
+Private Sub Answer(sLine As String)
+
+  Dim cAsk, cParam As Collection
+  Dim cReply As Collection = ["jsonrpc": "2.0"]
+  Dim cEmpty As New Collection
+
+  Try cAsk = JSON.Decode(sLine, True)
+  If Error Or If Not cAsk Then
+    Print "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"This is not a JSON object\"}}"
+    Flush
+    Return
+  Endif
+  If Not cAsk.Exist("id") Then Return                   ' a notification: wants no answer
+  cReply["id"] = cAsk["id"]
+  cParam = cAsk["params"]
+  If Not cParam Then cParam = cEmpty
+
+  Select Case cAsk["method"]
+    Case "initialize"
+      cReply["result"] = ["protocolVersion": cParam["protocolVersion"], "capabilities": ["tools": cEmpty], "serverInfo": ["name": "gambas", "version": "1.0"]]
+    Case "tools/list"
+      cReply["result"] = ["tools": Tools()]
+    Case "tools/call"
+      cReply["result"] = CallTool(cParam["name"], cParam["arguments"])
+    Case "ping"
+      cReply["result"] = cEmpty
+    Case Else
+      cReply["error"] = ["code": -32601, "message": "Unknown method"]
+  End Select
+  Send(cReply)
+
+Catch
+  cReply["error"] = ["code": -32603, "message": Error.Text]
+  Send(cReply)
+
+End
+
+Private Sub Send(cReply As Collection)
+
+  Print JSON.Encode(cReply)
+  Flush
+
+End
+
+'' What the model reads to know what it can do
+Private Sub Tools() As Variant[]
+
+  Dim aTools As New Variant[]
+  Dim cIn As Collection
+  Dim sKinds As String
+
+  cIn = New Collection
+  cIn["code"] = TextInput("The source text to check. Give this or path")
+  cIn["path"] = TextInput("A script file, or the folder of a project (it has a .project file). Give this or code")
+  cIn["language"] = ChoiceInput("For code without a #! line: gsh (default) or gbs3", ["gsh", "gbs3"])
+  aTools.Add(Tool("gambas_check", "Compiles Gambas code without running it and returns the compile errors with their line, or 'No errors'. Use it after writing or changing any Gambas code, before running it. The compiler stops at the first error of a script: correct it and check again. A gsh script starts with #!/usr/bin/env -S gsh -u -- and has a Public Sub Main(). gsh command lines without a Main cannot be checked, only run. Checking a project compiles it in its folder, as the Gambas IDE does.", cIn, Null, True))
+
+  cIn = New Collection
+  cIn["name"] = TextInput("The class, such as Collection, Image or Gl. Upper and lower case are alike. * and ? find class names, such as *Socket*")
+  cIn["member"] = TextInput("Only the members with this in their name")
+  cIn["component"] = TextInput("Only this component, such as gb.gtk3")
+  aTools.Add(Tool("gambas_class", "Looks up a Gambas class in the installed components: which component has it, what it inherits, and its real methods, properties, events and constants with their arguments and types. Use it before calling anything you are not sure of: do not guess names. Several components may add to one class. Without a class, member alone searches all classes.", cIn, Null, True))
+
+  sKinds = "gsh: a script with a Main sub, or gsh shell lines. gbs3: a Gambas script for gbs3, Main is optional. "
+  sKinds &= "project: a project's folder, compiled first and run with gbx3. program: a compiled .gambas file, run with gbr3. "
+  sKinds &= "expression: one Gambas expression, its value is printed (gbx3 -e). Left out: found from the path, else gsh"
+  cIn = New Collection
+  cIn["code"] = TextInput("The source text or the expression to run. Give this or path")
+  cIn["path"] = TextInput("The script, project folder or .gambas file to run. Give this or code")
+  cIn["kind"] = ChoiceInput(sKinds, ["gsh", "gbs3", "project", "program", "expression"])
+  cIn["args"] = ["type": "array", "items": ["type": "string"], "description": "The program's arguments"]
+  cIn["input"] = TextInput("Text for its standard input. Left out: empty")
+  cIn["folder"] = TextInput("The folder to run it in")
+  cIn["seconds"] = ["type": "integer", "description": "Stop it after this time, default 30, at most 600"]
+  aTools.Add(Tool("gambas_run", "Runs Gambas code or a Gambas program on the user's computer and returns what it printed (output and errors together) and its exit code. It has all the user's rights and opens real windows on their desktop. A program with a window runs until it is closed or its time is up: give a short time. In gsh shell lines keep a value in $name; Dim works only in a sub or a block.", cIn, Null, False))
+
+  cIn = New Collection
+  cIn["path"] = TextInput("The project's folder")
+  cIn["all"] = ["type": "boolean", "description": "Compile every file, not only the changed ones"]
+  cIn["archive"] = ["type": "boolean", "description": "Also make the one-file program (gba3)"]
+  cIn["output"] = TextInput("Where to put that program. Left out: <folder>/<project name>.gambas")
+  aTools.Add(Tool("gambas_build", "Builds a Gambas project: compiles it with gbc3, warnings shown, and with archive makes its executable .gambas file with gba3, over an older one. Run that file with gambas_run, kind program.", cIn, ["path"], False))
+
+  Return aTools
+
+End
+
+Private Sub Tool(sName As String, sText As String, cIn As Collection, aNeeded As String[], bReads As Boolean) As Collection
+
+  Dim cSchema As Collection = ["type": "object", "properties": cIn]
+
+  If aNeeded Then cSchema["required"] = aNeeded
+  Return ["name": sName, "description": sText, "inputSchema": cSchema, "annotations": ["readOnlyHint": bReads]]
+
+End
+
+Private Sub TextInput(sText As String) As Collection
+
+  Return ["type": "string", "description": sText]
+
+End
+
+Private Sub ChoiceInput(sText As String, aChoice As String[]) As Collection
+
+  Return ["type": "string", "enum": aChoice, "description": sText]
+
+End
+
+Private Sub CallTool(sName As String, cArg As Collection) As Collection
+
+  Dim sOut As String
+
+  $bFailed = False
+  If Not cArg Then cArg = New Collection
+  Select Case sName
+    Case "gambas_check"
+      sOut = Check(cArg)
+    Case "gambas_class"
+      sOut = LookUp(cArg["name"], cArg["member"], cArg["component"])
+    Case "gambas_run"
+      sOut = RunIt(cArg)
+    Case "gambas_build"
+      sOut = Build(cArg)
+    Case Else
+      sOut = Failed("No such tool: " & sName)
+  End Select
+  Return ["content": [["type": "text", "text": sOut]], "isError": $bFailed]
+
+Catch
+  Return ["content": [["type": "text", "text": Error.Text]], "isError": True]
+
+End
+
+Private Sub Failed(sText As String) As String
+
+  $bFailed = True
+  Return sText
+
+End
+
+' ---------------------------------------------------------------- running programs
+
+'' Run a command, given as a list so that nothing in it is taken for shell code: what it prints, output and errors
+'' together, and its exit code. timeout stops it when its time is up. stdbuf: what it printed is not lost then
+Private Sub Command(aCommand As String[], sInput As String, iSeconds As Integer, sFolder As String, ByRef iExit As Integer) As String
+
+  Dim sOut As String
+  Dim sIn As String = "/dev/null"
+  Dim aAll As String[]
+
+  If sInput Then
+    sIn = $sDir &/ "input"
+    File.Save(sIn, sInput)
+  Endif
+  If Not sFolder Then sFolder = "."
+  aAll = ["bash", "-c", Runner(), "mcp_gambas", sIn, sFolder, CStr(iSeconds), CStr(MostText), $sDir &/ "output"]
+  aAll.Insert(aCommand)
+  Exec aAll To sOut
+  iExit = Process.LastValue
+  Return sOut
+
+End
+
+'' The shell script around each command. A program it leaves in the background goes on, but the answer does not wait
+'' for it: it gets none of our open files, and the reader of the output is stopped half a second after the command
+Private Sub Runner() As String
+
+  Dim s As String
+
+  s = "in=$1; dir=$2; sec=$3; most=$4; out=$5; shift 5\n"
+  s &= "for f in /proc/self/fd/*; do f=${f##*/}; [ $f -gt 2 ] && [ $f -lt 255 ] && eval \"exec $f>&-\"; done\n"
+  s &= "cd -- \"$dir\" || exit 1\n"
+  s &= "rm -f \"$out.pipe\"; mkfifo \"$out.pipe\" || exit 1\n"
+  s &= "stdbuf -o0 head -c \"$most\" < \"$out.pipe\" > \"$out\" & reader=$!\n"
+  s &= "timeout -k 2 \"$sec\" stdbuf -o0 \"$@\" < \"$in\" > \"$out.pipe\" 2>&1 & run=$!\n"
+  s &= "wait $run; code=$?\n"
+  s &= "for i in 1 2 3 4 5; do kill -0 $reader 2>/dev/null || break; sleep 0.1; done\n"
+  s &= "kill $reader 2>/dev/null\n"
+  s &= "iconv -c -f UTF-8 -t UTF-8 < \"$out\" | sed 's/\\x1b\\[[0-9;]*[mK]//g'\n"   ' without colour codes
+  s &= "exit $code\n"
+  Return s
+
+End
+
+'' Code that came as text, in a file of its own
+Private Sub Store(sCode As String, sKind As String) As String
+
+  Dim sPath As String = $sDir &/ "code." & sKind
+
+  If Right(sCode) <> "\n" Then sCode &= "\n"
+  File.Save(sPath, sCode)
+  Return sPath
+
+End
+
+Private Sub HasMain(sText As String) As Boolean
+
+  Dim sLine As String
+
+  For Each sLine In Split(LCase(sText), "\n")
+    sLine = Trim(Replace(Replace(sLine, "(", " "), "\t", " ")) & " "
+    If sLine Begins "static " Then sLine = LTrim(Mid(sLine, 8))
+    If sLine Begins "public " Then sLine = LTrim(Mid(sLine, 8))
+    If sLine Begins "sub main " Or If sLine Begins "function main " Or If sLine Begins "procedure main " Then Return True
+  Next
+  Return False
+
+End
+
+'' gsh, gbs3, project or program: what a path is; "" when it is none
+Private Sub KindOf(sPath As String) As String
+
+  Dim sFirst As String
+
+  If IsDir(sPath) Then
+    If Exist(sPath &/ ".project") Then Return "project"
+    Return ""
+  Endif
+  If Not Exist(sPath) Then Return ""
+  sFirst = FirstLine(sPath)
+  If sFirst Like "[#]!*gbs3*" Then Return "gbs3"
+  If sFirst Like "[#]!*gsh*" Then Return "gsh"
+  If sFirst Like "[#]!*gbr3*" Then Return "program"
+  If File.Ext(sPath) = "gambas" Then Return "program"
+  If File.Ext(sPath) = "gbs" Then Return "gbs3"
+  Return "gsh"
+
+End
+
+Private Sub FirstLine(sPath As String) As String
+
+  Dim hFile As File
+  Dim sLine As String
+
+  hFile = Open sPath For Read
+  If Not Eof(hFile) Then Line Input #hFile, sLine
+  Close #hFile
+  Return sLine
+
+End
+
+Private Sub FullPath(sPath As String) As String
+
+  If sPath Begins "~/" Then Return User.Home &/ Mid(sPath, 3)
+  If Not (sPath Begins "/") Then Return Application.Dir &/ sPath
+  Return sPath
+
+End
+
+Private Sub RunIt(cArg As Collection) As String
+
+  Dim sKind As String = cArg["kind"]
+  Dim sPath As String = cArg["path"]
+  Dim sCode As String = cArg["code"]
+  Dim sFolder As String = cArg["folder"]
+  Dim iSeconds As Integer = DefaultSeconds
+  Dim aCommand As String[]
+  Dim vArg As Variant
+  Dim sOut As String
+  Dim iExit As Integer
+
+  If cArg["seconds"] Then iSeconds = Max(1, Min(MostSeconds, cArg["seconds"]))
+  If (sCode = "") = (sPath = "") Then Return Failed("Give code or path, one of them")
+
+  If sPath Then
+    sPath = FullPath(sPath)
+    If Not Exist(sPath) Then Return Failed("No such file or folder: " & sPath)
+    If Not sKind Then sKind = KindOf(sPath)
+    If Not sKind Then Return Failed("Not a Gambas project, it has no .project file: " & sPath)
+  Else
+    If Not sKind Then
+      sKind = "gsh"
+      If sCode Like "[#]!*gbs3*" Then sKind = "gbs3"
+    Endif
+    If sKind = "project" Or If sKind = "program" Then Return Failed("A " & sKind & " needs its path")
+    If sKind <> "expression" Then sPath = Store(sCode, sKind)
+  Endif
+
+  Select Case sKind
+    Case "gsh"
+      If HasMain(File.Load(sPath)) Then
+        aCommand = ["gsh", "-u", "--", sPath]
+      Else
+        aCommand = ["gsh", "-S", sPath]
+      Endif
+    Case "gbs3"
+      aCommand = ["gbs3", "-T", "-g", sPath]
+    Case "project"
+      sOut = Command(["gbc3", "-g", sPath], "", MostSeconds, "", ByRef iExit)
+      If iExit Then Return Failed("It does not compile:\n" & sOut)
+      aCommand = ["gbx3", sPath, "--"]
+    Case "program"
+      aCommand = ["gbr3", sPath]
+    Case "expression"
+      If Not sCode Then Return Failed("An expression comes as code")
+      aCommand = ["gbx3", "-e", sCode]
+    Case Else
+      Return Failed("No such kind: " & sKind)
+  End Select
+  If cArg["args"] Then
+    For Each vArg In cArg["args"]
+      aCommand.Add(CStr(vArg))
+    Next
+  Endif
+
+  If sFolder Then
+    sFolder = FullPath(sFolder)
+    If Not IsDir(sFolder) Then Return Failed("No such folder: " & sFolder)
+  Endif
+  sOut = Command(aCommand, cArg["input"], iSeconds, sFolder, ByRef iExit)
+  If Len(sOut) >= MostText Then sOut &= "\n[cut here: it printed more than " & CStr(MostText) & " letters]"
+  If sOut And If Right(sOut) <> "\n" Then sOut &= "\n"
+  If iExit = 124 Or If iExit = 137 Then Return Failed(sOut & "[stopped after " & CStr(iSeconds) & " seconds]")
+  If iExit Then $bFailed = True
+  Return sOut & "[exit code " & CStr(iExit) & "]"
+
+End
+
+Private Sub Build(cArg As Collection) As String
+
+  Dim sPath, sOut, sFile As String
+  Dim aCommand As String[] = ["gbc3", "-g", "-w"]
+  Dim iExit As Integer
+
+  If Not cArg["path"] Then Return Failed("Give the path of the project's folder")
+  sPath = FullPath(cArg["path"])
+  If KindOf(sPath) <> "project" Then Return Failed("Not a Gambas project, it has no .project file: " & sPath)
+  If cArg["all"] Then aCommand.Add("-a")
+  aCommand.Add(sPath)
+  sOut = Command(aCommand, "", MostSeconds, "", ByRef iExit)
+  If iExit Then Return Failed("It does not compile:\n" & sOut)
+  If Not cArg["archive"] Then Return sOut & "[compiled]"
+
+  aCommand = ["gba3"]
+  sFile = cArg["output"]
+  If sFile Then
+    sFile = FullPath(sFile)
+    aCommand.Insert(["-o", sFile])
+  Endif
+  aCommand.Add(sPath)
+  sOut &= Command(aCommand, "", MostSeconds, "", ByRef iExit)
+  If iExit Then Return Failed("Compiled, but gba3 did not make the program:\n" & sOut)
+  Return sOut & "[compiled, and the program made" & If(sFile, ": " & sFile, " in the project's folder") & "]"
+
+End
+
+' ---------------------------------------------------------------- checking
+
+Private Sub Check(cArg As Collection) As String
+
+  Dim sPath As String = cArg["path"]
+  Dim sCode As String = cArg["code"]
+  Dim sKind As String = cArg["language"]
+  Dim sOut As String
+  Dim iExit As Integer
+
+  If (sCode = "") = (sPath = "") Then Return Failed("Give code or path, one of them")
+  If sPath Then
+    sPath = FullPath(sPath)
+    If Not Exist(sPath) Then Return Failed("No such file or folder: " & sPath)
+    sKind = KindOf(sPath)
+  Else
+    If sCode Like "[#]!*gbs3*" Then sKind = "gbs3"
+    If Not sKind Then sKind = "gsh"
+    sPath = Store(sCode, sKind)
+  Endif
+
+  Select Case sKind
+    Case "gsh"
+      If Not HasMain(File.Load(sPath)) Then Return Failed("It has no Main sub: gsh shell lines can only be run")
+      sOut = Command(["gsh", "-u", "--", ScriptPath(), "--check", sPath], "", 60, "", ByRef iExit)
+    Case "gbs3"
+      sOut = Command(["gbs3", "-T", "-b", sPath], "", 60, "", ByRef iExit)
+    Case "project"
+      sOut = Command(["gbc3", "-g", "-w", sPath], "", MostSeconds, "", ByRef iExit)
+    Case "program"
+      Return Failed("A compiled program cannot be checked: check its project")
+    Case Else
+      Return Failed("Not a Gambas project, it has no .project file: " & sPath)
+  End Select
+  If iExit = 0 And If Not Trim(sOut) Then Return "No errors"
+  If iExit Then $bFailed = True
+  Return Trim(sOut)
+
+End
+
+'' This script's own file: gbr3's argument after -a (Application.Path is its compiled copy)
+Private Sub ScriptPath() As String
+
+  Dim aArg As String[] = Split(File.Load("/proc/self/cmdline"), Chr$(0))
+  Dim i As Integer = aArg.Find("-a")
+
+  If i < 0 Then Error.Raise("cannot find my own file")
+  Return FullPath(aArg[i + 1])
+
+End
+
+'' The check itself, in a process of its own: gb.scripter prints messages too, here they do no harm. The compiler
+'' gets the script without its empty, #! and Use lines, after two lines of its own: aReal has each line's place in the file
+Private Sub CheckHere(sPath As String)
+
+  Dim aLine As String[] = Split(File.Load(sPath), "\n", "", False, True)
+  Dim sLine, sText As String
+  Dim hError As Variant
+  Dim iLine, iErrors As Integer
+  Dim aReal As Integer[] = [0, 0, 0]
+  Dim aSeen As New String[]
+
+  For Each sLine In aLine
+    Inc iLine
+    If Not Trim(sLine) Or If sLine Begins "#!" Or If LCase(Trim(sLine)) Begins "use " Then Continue
+    aReal.Add(iLine)
+  Next
+
+  Try ScripterRun(sPath, ["-b"])
+  For Each hError In ScriptCompileErrors
+    sText = Trim(hError.Text)
+    If InStr(sText, "Unable to store the compiled script") Then Continue   ' said after a good compile that is not run
+    If aSeen.Exist(sText) Then Continue
+    aSeen.Add(sText)
+    Inc iErrors
+    iLine = 0
+    Try iLine = hError.LineNumber
+    If InStr(sText, "error: ") Then sText = Mid(sText, InStr(sText, "error: ") + 7)
+    If iLine > 0 And If iLine <= aReal.Max Then iLine = aReal[iLine]
+    If iLine > 0 And If iLine <= aLine.Count Then
+      Print "line "; iLine; ": "; sText; "\n    "; Trim(aLine[iLine - 1])
+    Else
+      Print sText
+    Endif
+  Next
+  Flush
+  If iErrors Then Quit 1
+
+End
+
+' ---------------------------------------------------------------- the classes
+
+'' Gambas's own class descriptions. A class starts with #Name, its parent and its flags; then each member is four
+'' lines, name, kind, type, and arguments or value; help text starts with '
+Private Sub LookUp(sName As String, sMember As String, sComponent As String) As String
+
+  Dim sFile, sClass, sText, sFound, sHead As String
+  Dim aLine, aFound, aNames As String[]
+  Dim i, iMembers As Integer
+  Dim bAll, bWanted As Boolean
+  Dim sOut As String
+
+  If Not sName And If Not sMember Then Return Failed("Give the name of a class, or a member")
+  If Not sName Then sName = "*"
+  If InStr(sName, "*") Or If InStr(sName, "?") Then bAll = True
+  sName = LCase(sName)
+  aNames = New String[]
+
+  For Each sFile In Dir(InfoFolder, "*.info").Sort()
+    If sComponent And If File.BaseName(sFile) <> sComponent Then Continue
+    sText = File.Load(InfoFolder &/ sFile)
+    If Not bAll And If InStr(LCase("\n" & sText), "\n#" & sName & "\n") = 0 Then Continue
+    aLine = Split(sText, "\n")
+    i = 0
+    While i < aLine.Count
+      If Not (aLine[i] Begins "#") Then
+        Inc i
+        Continue
+      Endif
+      sClass = Mid(aLine[i], 2)
+      sHead = sClass & "  (" & File.BaseName(sFile) & ")"
+      If i < aLine.Max And If aLine[i + 1] Then sHead &= "  inherits " & aLine[i + 1]
+      i += 3
+      sFound = LCase(sClass)
+      If bAll And If Not (sFound Like sName) Then Continue
+      If Not bAll And If sFound <> sName Then Continue
+      If bAll And If Not sMember Then
+        aNames.Add(sHead)
+        Continue
+      Endif
+      aFound = New String[]
+      While i < aLine.Count
+        If aLine[i] Begins "#" Then Break
+        If Not aLine[i] Or If aLine[i] Begins "'" Or If i + 3 > aLine.Max Then
+          Inc i
+          Continue
+        Endif
+        bWanted = Not (aLine[i] Begins "_")             ' for the compiler, except _new: what New takes
+        If aLine[i] = "_new" Then bWanted = True
+        If sMember And If InStr(aLine[i], sMember, 1, gb.IgnoreCase) = 0 Then bWanted = False
+        If bWanted Then
+          aFound.Add(Member(aLine[i], aLine[i + 1], aLine[i + 2], aLine[i + 3]))
+        Endif
+        i += 4
+      Wend
+      If sMember And If aFound.Count = 0 Then Continue
+      iMembers += aFound.Count
+      sOut &= sHead & "\n  " & aFound.Sort().Join("\n  ") & "\n\n"
+      If Len(sOut) > MostText Then Return sOut & "[cut here: ask for less]"
+    Wend
+  Next
+
+  If aNames.Count Then Return aNames.Sort().Join("\n")
+  If sOut Then Return Trim(sOut)
+  Return Failed("Nothing found. A component that is not installed is not searched")
+
+End
+
+'' One member in words: static method DrawText(Text As String, [X As Integer]) As String
+Private Sub Member(sName As String, sKind As String, sType As String, sMore As String) As String
+
+  Dim sWord As String
+  Dim sStatic As String
+
+  If sKind = UCase(sKind) And If sKind <> LCase(sKind) And If sKind <> "C" Then sStatic = "static "
+  Select Case LCase(sKind)
+    Case "m"
+      If sType Then sWord = " As " & TypeName(sType)
+      Return sStatic & "method " & sName & "(" & Arguments(sMore) & ")" & sWord
+    Case "p"
+      Return sStatic & "property " & sName & " As " & TypeName(sType)
+    Case "r"
+      Return sStatic & "property " & sName & " As " & TypeName(sType) & "  (read only)"
+    Case "v"
+      Return sStatic & "variable " & sName & " As " & TypeName(sType)
+    Case "c"
+      Return "constant " & sName & " As " & TypeName(sType) & " = " & sMore
+  End Select
+  If sKind Begins ":" Then Return "event " & Replace(sName, ":", "") & "(" & Arguments(sMore) & ")"
+  Return sName & " " & sKind & " " & sType & " " & sMore
+
+End
+
+'' (Name)s(X)i[(Width)i] in words. Optional ones are in [ ], a . at the end means any number more
+Private Sub Arguments(sText As String) As String
+
+  Dim aOut As New String[]
+  Dim i, iEnd As Integer
+  Dim sName, sType As String
+  Dim bOptional As Boolean
+
+  i = 1
+  While i <= Len(sText)
+    Select Case Mid(sText, i, 1)
+      Case "["
+        bOptional = True
+        Inc i
+      Case "]"
+        bOptional = False
+        Inc i
+      Case "."
+        aOut.Add("...")
+        Inc i
+      Case "("
+        iEnd = InStr(sText, ")", i)
+        If iEnd = 0 Then Break
+        sName = Mid(sText, i + 1, iEnd - i - 1)
+        i = iEnd + 1
+        sType = ""
+        While i <= Len(sText)
+          If Mid(sText, i, 2) = "[]" Then
+            sType &= "[]"
+            i += 2
+            Continue
+          Endif
+          If InStr("([].", Mid(sText, i, 1)) Then Break
+          sType &= Mid(sText, i, 1)
+          Inc i
+        Wend
+        sName &= " As " & TypeName(sType)
+        If bOptional Then sName = "[" & sName & "]"
+        aOut.Add(sName)
+      Case Else
+        Inc i
+    End Select
+  Wend
+  Return aOut.Join(", ")
+
+End
+
+Private Sub TypeName(sType As String) As String
+
+  Dim sEnd As String
+
+  If InStr(sType, "{") Then sType = Left(sType, InStr(sType, "{") - 1)      ' {Align}: whose constants it takes
+  If Right(sType) = ";" Then sType = Left(sType, -1)
+  While Right(sType, 2) = "[]"
+    sEnd &= "[]"
+    sType = Left(sType, -2)
+  Wend
+  Select Case sType
+    Case "b"
+      sType = "Boolean"
+    Case "i"
+      sType = "Integer"
+    Case "l"
+      sType = "Long"
+    Case "f"
+      sType = "Float"
+    Case "g"
+      sType = "Single"
+    Case "h"
+      sType = "Short"
+    Case "c"
+      sType = "Byte"
+    Case "s"
+      sType = "String"
+    Case "d"
+      sType = "Date"
+    Case "v"
+      sType = "Variant"
+    Case ""
+      sType = "Integer"                                 ' a constant of the component
+    Case "o"
+      sType = "Object"
+    Case "p"
+      sType = "Pointer"
+  End Select
+  Return sType & sEnd
+
+End
