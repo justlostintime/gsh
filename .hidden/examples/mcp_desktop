@@ -1,0 +1,99 @@
+#!/usr/bin/env -S gsh -u --
+'' mcp_desktop: a small MCP server: two tools for an AI program, over standard input and output
+''' MCP, the Model Context Protocol, is an open standard: describe your tools once, and any AI program that speaks
+''' MCP can use them. The AI program starts this script, asks which tools it has, and sends a request when the model
+''' wants one. Requests and answers are JSON, one per line. This server offers two tools: disk_space and notify.
+'''
+''' Tools() is what the model reads. Those plain descriptions are all it knows about your tools.
+''' CallTool() does the work. To add a tool, add a description in the first and a Case in the second.
+'''
+''' Commands run with Exec and a list, never through a shell: the text comes from an AI, so it must not be able to
+''' turn into a command of its own.
+''' Only answers may go to standard output. Anything else printed there breaks the conversation: use Error for
+''' debugging messages.
+''' A tool really acts on your computer: give it no more power than it needs.
+'''
+''' To use it with Claude Code, copy it to a place of your own and add it:
+'''   cp /usr/share/gsh/examples/mcp_desktop ~/mcp_desktop
+'''   claude mcp add desktop -- ~/mcp_desktop
+''' Then ask in a new session "how full are my disks?" or "send me a notification when you're done".
+'''
+''' To try it without an AI program, give it a request:
+'''   echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | /usr/share/gsh/examples/mcp_desktop
+'''
+''' Needs gb.util.web, and notify-send (libnotify-bin on Ubuntu and Debian) for notify.
+''' More about MCP: https://modelcontextprotocol.io
+
+Use "gb.util", "gb.util.web"
+
+Public Sub Main()
+
+  Dim sLine As String
+  Dim cAsk As Collection
+
+  While Not Eof(File.In)
+    Line Input #File.In, sLine
+    If Not Trim(sLine) Then Continue
+    cAsk = JSON.Decode(sLine, True)
+    If Not cAsk.Exist("id") Then Continue               ' a notification: wants no answer
+    Answer(cAsk)
+  Wend
+
+End
+
+Private Sub Answer(cAsk As Collection)
+
+  Dim cReply As Collection = ["jsonrpc": "2.0", "id": cAsk["id"]]
+  Dim cEmpty As New Collection
+
+  Select Case cAsk["method"]
+    Case "initialize"
+      cReply["result"] = ["protocolVersion": cAsk["params"]["protocolVersion"], "capabilities": ["tools": cEmpty], "serverInfo": ["name": "desktop", "version": "1.0"]]
+    Case "tools/list"
+      cReply["result"] = ["tools": Tools()]
+    Case "tools/call"
+      cReply["result"] = CallTool(cAsk["params"]["name"], cAsk["params"]["arguments"])
+    Case "ping"
+      cReply["result"] = cEmpty
+    Case Else
+      cReply["error"] = ["code": -32601, "message": "Unknown method"]
+  End Select
+
+  Print JSON.Encode(cReply)
+  Flush
+
+End
+
+'' What the model reads to know what it can do
+Private Sub Tools() As Variant[]
+
+  Dim cEmpty As New Collection
+  Dim cNone As Collection = ["type": "object", "properties": cEmpty]
+  Dim cText As Collection = ["type": "object", "properties": ["text": ["type": "string", "description": "What to say"]], "required": ["text"]]
+
+  Return [["name": "disk_space", "description": "Shows how full the disks of this computer are", "inputSchema": cNone], ["name": "notify", "description": "Shows the user a short message on their desktop", "inputSchema": cText]]
+
+End
+
+Private Sub CallTool(sName As String, cArg As Collection) As Collection
+
+  Dim sOut As String
+  Dim bFailed As Boolean
+
+  Select Case sName
+    Case "disk_space"
+      Exec ["df", "-h", "-l"] To sOut
+    Case "notify"
+      Exec ["notify-send", "--", "From the AI", cArg["text"]] Wait
+      sOut = "Shown"
+    Case Else
+      sOut = "No such tool: " & sName
+      bFailed = True
+  End Select
+
+  Return ["content": [["type": "text", "text": sOut]], "isError": bFailed]
+
+Catch
+  Return ["content": [["type": "text", "text": Error.Text]], "isError": True]
+
+End
