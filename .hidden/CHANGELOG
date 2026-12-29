@@ -1,4 +1,7 @@
 * Tue Dec 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- updates for mint27, user alias management, bug where text apears in other program when script is running
+
+* Tue Dec 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 25 (1.8.5-25, 1.8.5-0ubuntu25): bundles shmmem 2.4.3 revision 3: programs that use shared memory, among them most of the gsh desktop, start again on systems with gcc 14 or later, such as Linux Mint 27 (they ended with "Unable to compile JIT source file")
 
 * Sun Dec 27 2026 Brian G <justlostintime@gmail.com> 1.8.5

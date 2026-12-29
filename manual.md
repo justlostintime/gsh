@@ -165,13 +165,13 @@ But of course you can always download and build your own packages.
 Each release of gsh, with its .deb package and AppImage, is on the
 [gsh releases page](https://github.com/justlostintime/gsh/releases). Download the .deb and install it:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu25_all.deb
-sudo apt install ./gsh_1.8.5-0ubuntu25_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-0ubuntu26_all.deb
+sudo apt install ./gsh_1.8.5-0ubuntu26_all.deb
 ```
 On Debian, use the Debian package instead:
 ```
-curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-25_all.deb
-sudo apt install ./gsh_1.8.5-25_all.deb
+curl -LO https://github.com/justlostintime/gsh/releases/download/v1.8.5/gsh_1.8.5-26_all.deb
+sudo apt install ./gsh_1.8.5-26_all.deb
 ```
 The package includes the SharedMem and Scripter libraries, it needs Gambas 3.22 or later.
 
@@ -264,8 +264,8 @@ default. On first startup of the gsh it will create these directories if
 they don't exist.
 
 A copy of the default profile called profile.gsh will be copied into the
-\~/vars directory and loaded into and executed by gsh. This file defines
-most of the shell default aliases. Gsh loads internal commands on demand
+\~/vars directory and loaded into and executed by gsh. The default aliases
+are in /usr/share/gsh/profiles/gsh_alias. Gsh loads internal commands on demand
 from \~/vars/subs then /usr/share/gsh/subs if no user system version is found.
 These commands are loaded as plugins after being compiled.
 The user can override these system commands by creating a function of
@@ -1089,7 +1089,7 @@ Alias substitution is performed on the line before being passed to the
 shell parser. "ls" has an alias defined in the gsh_alias file.
 
 Let's look at the aliases currently defined as default aliases in the
-profile.gsh file.
+gsh_alias file.
 
 Enter the following command:
 ```
@@ -2287,7 +2287,7 @@ parameters, see Parameterized aliases below.
 Alias function are created by creating a sub of the name of the command
 its replacing.
 
-The default aliases defined in profile.gsh:
+The default aliases defined in gsh_alias:
 ```
 alias fgrep='fgrep --color=auto'
 alias grep='grep --color=auto'
@@ -2344,7 +2344,7 @@ pieces of code. A parameter written as one quoted string has its quotes
 removed, so "print value" and print value give the same result. :; in
 the alias text splits it into separate lines.
 
-These are defined in the default profile.gsh:
+These are defined in the default gsh_alias:
 ```
 alias foreach()='do:;for each value as variant in &1:;&2:;next:;done'
 alias ifor()='for i as integer = &1 to &2:;&3:;next'
