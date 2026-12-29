@@ -47,13 +47,10 @@ Public Sub _Call()
         If Not .exist("historycurrent") Then .historycurrent = 0                              ' defines the current history level
         If Not .exist("history") Then .history = New Collection
         If Not .exist("editor") Then
-            Try .editor = System.Find("nano")
-            If Error Then
-                Try .editor = System.Find("vi")
-                If Error Then
-                    .editor = "/bin/ed"
-                Endif
-            Endif
+            tmpstring = System.Find("nano")                                               ' Null when it is not there: no error is raised
+            If Not tmpstring Then tmpstring = System.Find("vi")
+            If Not tmpstring Then tmpstring = "/bin/ed"
+            .editor = tmpstring
         Endif
         If Not .exist("hexeditor") Then .hexeditor = "/usr/bin/hexedit"
         If Not .exist("helpdisplay") Then .helpdisplay = gsh.DefaultHelp

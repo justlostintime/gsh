@@ -13,11 +13,13 @@ If system.exist("fortune") Then
         Print stmnt & "\e[0m"
 Endif
 
-Try env["EDITOR"] = system.find("kwrite")
-If Error Then
-    env["EDITOR"] = system.find("nano")
+Dim sEditor As String = system.find("kwrite")                 ' Null when it is not there: no error is raised
+If Not sEditor Then sEditor = system.find("nano")
+If Not sEditor Then sEditor = system.find("vi")
+If sEditor Then
+    env["EDITOR"] = sEditor
+    $editor = sEditor
 Endif
-$editor = env["EDITOR"]
 
 Dim defaultNerd As String = "\"\\e[36m\\e[37;46m\"&str(now)&\"\\e[36;101m\\e[37;101m\"&env[\"PWD\"]&\"\\e[0m\\e[91m\\e[0m\""
 
