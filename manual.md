@@ -1086,7 +1086,7 @@ error and must be quoted:
 ### Let's Look at Aliases and Alias Substitution
 
 Alias substitution is performed on the line before being passed to the
-shell parser. "ls" has an alias defined in the profile.gsh file.
+shell parser. "ls" has an alias defined in the gsh_alias file.
 
 Let's look at the aliases currently defined as default aliases in the
 profile.gsh file.
@@ -1438,9 +1438,10 @@ run, and each gsh session keeps its own copy of them.
 ### profile.gsh contains system wide definitions
 
 This file is the system wide default profile. It defines the default
-aliases and extra commands. A copy is made in \~/vars/profile.gsh the first
-time gsh starts, and it is run when the image is first created, or after
-\$profile is set to false. Do not put your own definitions in it, use .gshrc.
+settings and extra commands. A copy is made in \~/vars/profile.gsh the first
+time gsh starts, and it is run by the first session at a terminal, or after
+\$profile is set to false. A script does not run it. Do not put your own
+definitions in it, use .gshrc.
 
 When a new release of gsh installs a newer profile.gsh, the new version is
 copied to \~/vars/profile.gsh.new and gsh tells you about it at startup. When
@@ -1451,6 +1452,20 @@ structs, asking whether to save each sub you changed, loads the new
 profile.gsh if there is one, and then gsh restarts itself in the same
 terminal. Exit any other gsh sessions first. To do the same without a new
 version, after changing a sub or class on disk, run restart.
+
+### .gsh_alias contains your own aliases
+
+The file is \~/.gsh_alias in your home directory, one with only an example is
+created on first startup. The aliases that come with gsh are in
+/usr/share/gsh/profiles/gsh_alias, which a new version of gsh replaces: do not
+change that one. Yours are loaded after them, and .gshrc after yours, so an
+alias of your own with the same name wins. Sessions and scripts both have them.
+
+Each file is loaded at startup when it has changed since it was last loaded,
+otherwise the image already holds its aliases. Taking a line out of the file
+does not delete the alias, alias name= does. An alias typed in a session is kept
+in the image, but one with the name of a gsh alias is replaced when gsh loads its
+own again: put lasting ones in \~/.gsh_alias.
 
 ### .gshrc contains all user specific definitions
 

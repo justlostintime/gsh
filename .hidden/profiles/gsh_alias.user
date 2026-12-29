@@ -1,0 +1,5 @@
+'' Your own aliases: gsh loads this file at its next start after a change, for sessions and scripts
+'' They replace the ones of gsh with the same name, see /usr/share/gsh/profiles/gsh_alias
+'' alias NAME= deletes one: a line taken out of this file does not
+'' Example:
+''    alias ll='ls -alF'

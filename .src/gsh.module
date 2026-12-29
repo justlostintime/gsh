@@ -23,7 +23,7 @@ Public DataTypes As String[] = ["Binary", "Boolean", "Byte", "Short", "Integer",
 
 Private SysVars As String[] = ["profile", "globstar", "alias", "blockindent", "execprog", "lastexecutedblock", "prompt", "result", "maxhistory", "historycurrent",
     "history", "editor", "hexeditor", "helpdisplay", "home", "hosttype", "hostname", "term", "newprofile", "path", "env", "pwd",
-    "lambda", "helpuseshtml", "history_expand", "gshversion", "onstartrcdate", "onexitrcdate", "baseenv", "gshrcdate", "gshvarconverted", "subsversion",
+    "lambda", "helpuseshtml", "history_expand", "gshversion", "onstartrcdate", "onexitrcdate", "baseenv", "gshaliasdate", "useraliasdate", "gshrcdate", "gshvarconverted", "subsversion",
     "tracelevel", "dotrace", "noalias", "nopreprocess", "subspath", "classpath", "structpath", "suggestcommand", "textfont", "nerdmode", "usehighlight", "scriptpath", "envresync", "lasthelp", "lasthtmlhelp", "laststatus",
     "#newvar", "#notifyq", "#delnotifyq"]
 
@@ -118,7 +118,6 @@ Private RunningProcessStart As Date
 Private AutoCompile As Boolean = True
 Public LocalRunning As Boolean = False
 Private LocalRunningObject As String = ""              ' the sub running in this process, "sub.name", Ctrl-C sets its system_break
-Private gshrcdate As Date = Now
 Private onstartrcdate As Date = Now
 Private onexitrcdate As Date = Now
 Private executedblock As String = ""
@@ -901,6 +900,9 @@ Private Sub VerifyAppDepend()
     If Not Exist(User.home &/ ".gshrc") Then
         Shell "touch " & User.home &/ ".gshrc" Wait
     Endif
+    If Not Exist(User.home &/ ".gsh_alias") Then
+        Copy ProfileDir() &/ "gsh_alias.user" To User.home &/ ".gsh_alias"
+    Endif
     ' APPDIR is added as this is the path inside an appimage
     Dim sourceFile As String = Env["APPDIR"] &/ "/usr/share/gsh/subs"
     If Not Exist(sourceFile) Then sourceFile = Application.Path &/ ".hidden/subs"
@@ -915,8 +917,7 @@ Private Sub VerifyAppDepend()
         Copy sourceFile &/ "onexit" To User.home &/ "vars/subs/onexit"
     Endif
 
-    sourceFile = Env["APPDIR"] &/ "/usr/share/gsh/profiles/"
-    If Not Exist(sourceFile) Then sourceFile = Application.Path &/ ".hidden/profiles"
+    sourceFile = ProfileDir()
     If Not Exist(User.home &/ "vars/profile.gsh") Then
         Copy sourceFile &/ "profile.gsh" To User.home &/ "vars/profile.gsh"
         Chmod User.home &/ "vars/profile.gsh" To "rwxr-x---"
@@ -932,6 +933,48 @@ Private Sub VerifyAppDepend()
 
 Catch
     Print "Unable to verify depenencies : "; Error.text
+
+End
+
+'' Where the profile and the aliases of gsh are, APPDIR is the path inside an AppImage
+Private Function ProfileDir() As String
+
+    Dim sDir As String = Env["APPDIR"] &/ "/usr/share/gsh/profiles"
+
+    If Not Exist(sDir) Then sDir = Application.Path &/ ".hidden/profiles"
+    Return sDir
+
+End
+
+'' The aliases of gsh, the user's aliases and .gshrc, in this order: a later one wins, so when one is loaded the
+'' ones after it are loaded again
+Private Sub LoadStartFiles()
+
+    Dim bLoaded As Boolean
+
+    bLoaded = LoadStartFile(ProfileDir() &/ "gsh_alias", "gshaliasdate", False)
+    bLoaded = LoadStartFile(User.home &/ ".gsh_alias", "useraliasdate", bLoaded)
+    LoadStartFile(User.home &/ ".gshrc", "gshrcdate", bLoaded)
+
+End
+
+'' Run a start file when it changed since it was last loaded (sDateVar keeps its date), or when bAlways.
+'' True when it was run
+Private Function LoadStartFile(sPath As String, sDateVar As String, bAlways As Boolean) As Boolean
+
+    Dim sDate As String
+
+    If Not Exist(sPath) Then Return bAlways
+    sDate = datetostring(Stat(sPath).lastmodified)
+    If Not SharedMem.exist(sDateVar) Then SharedMem[sDateVar] = ""
+    If Not bAlways And If SharedMem[sDateVar] >= sDate Then Return False
+
+    SharedMem[sDateVar] = sDate
+    If DoTrace And If Not bDbaseServer Then Error ("Loading updated");; sPath
+    Try RunScript(sPath)
+    If Error Then Error Subst(("Unable to run updated &1 :"), sPath);; Error.text
+    execbuffer = ""
+    Return True
 
 End
 
@@ -1047,23 +1090,7 @@ Public Sub Main()
 
     CreateCmdProgram.InitAlias()
 
-    gshrcdate = Stat(User.home &/ ".gshrc").lastmodified
-    If Not SharedMem.exist("gshrcdate") Then SharedMem["gshrcdate"] = ""
-    If SharedMem["gshrcdate"] < datetostring(gshrcdate) Then
-        SharedMem["gshrcdate"] = datetostring(gshrcdate)
-        If Not bDbaseserver Then
-            If DoTrace Then
-                Error ("Loading updated .gshrc")
-            Endif
-        Endif
-
-        Try RunScript(User.home &/ ".gshrc")
-
-        If Error Then
-            Error ("Unable to run updated .gshrc :");; Error.text
-        Endif
-        execbuffer = ""
-    Endif
+    LoadStartFiles()
 
     'If VarCommandSource = "" Then
     'If DoTrace Then Error "(Trace "; Now; ") "; ("Compile Classes and Funtions in image at startup")

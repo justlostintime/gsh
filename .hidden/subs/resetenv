@@ -26,6 +26,7 @@ With sharedmem
 if not .exist("trace") then
 .["trace"] = False
 endif
+.["gshaliasdate"] = ""                         ' the next gsh loads the alias files and .gshrc again
 Try shell user.home &/ "vars/profile.gsh" Wait
 If Error Then
 .["result"] = error.text
