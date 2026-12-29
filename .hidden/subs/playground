@@ -86,6 +86,7 @@ With sharedmem
  Print "Enter the Number of the example you would like to work with 0 or Q to quit? > ";
  Flush
  Line Input answer
+ If Not answer And If Eof(File.In) Then Return   ' the input has ended (Ctrl+D, or nobody there to answer)
  If answer = 0 Or If answer == "q" Then Return
  If Not IsNumber(answer) Or If CInt(answer) > Choices.count Or If CInt(answer) < 1 Then
     Print "Invalid Selection"
