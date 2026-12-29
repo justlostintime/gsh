@@ -907,6 +907,8 @@ Private Sub VerifyAppDepend()
 
     If Not Exist(User.home &/ "vars/subs/onstart") Then
         Copy SourceFile &/ "onstart" To User.home &/ "vars/subs/onstart"
+    Else If IsSession() Then
+        CorrectOnstart(User.home &/ "vars/subs/onstart")
     Endif
 
     If Not Exist(User.home &/ "vars/subs/onexit") Then
@@ -918,7 +920,7 @@ Private Sub VerifyAppDepend()
     If Not Exist(User.home &/ "vars/profile.gsh") Then
         Copy sourceFile &/ "profile.gsh" To User.home &/ "vars/profile.gsh"
         Chmod User.home &/ "vars/profile.gsh" To "rwxr-x---"
-    Else
+    Else If IsSession() Then
         'Print "System Profile date " & Stat("/usr/share/gsh/profiles").lastmodified
         'Print "Local Profile date  " & Stat(User.home &/ "vars/profile.gsh").lastmodified
         If Stat(sourceFile &/ "profile.gsh").lastmodified > Stat(User.home &/ "vars/profile.gsh").lastmodified Then
@@ -930,6 +932,33 @@ Private Sub VerifyAppDepend()
 
 Catch
     Print "Unable to verify depenencies : "; Error.text
+
+End
+
+'' True for a session: gsh at a terminal, or the service. False when it runs a script, a command (-c, -r, -f) or
+'' what comes through a pipe: these do not load the profile and do not look for a newer one
+Public Function IsSession() As Boolean
+
+    If bDbaseServer Then Return True
+    If InLineCommand <> "" Or If LocalFunRun <> "" Or If VarCommandSource <> "" Then Return False
+    If cmdLineParameters.Count > 0 And If cmdLineParameters[0][0] <> "-" Then Return False
+    Return File.In.IsTerm
+
+End
+
+'' The onstart of gsh 1.8.5-25 and before left $editor empty without kwrite: it waited for an error, System.Find
+'' gives Null. The user's copy is never replaced, only these lines are, and only when they are still as they came
+Private Sub CorrectOnstart(sPath As String)
+
+    Dim sOld As String = "Try env[\"EDITOR\"] = system.find(\"kwrite\")\nIf Error Then\n    env[\"EDITOR\"] = system.find(\"nano\")\nEndif\n$editor = env[\"EDITOR\"]\n"
+    Dim sNew As String = "Dim sEditor As String = system.find(\"kwrite\")                 ' Null when it is not there: no error is raised\nIf Not sEditor Then sEditor = system.find(\"nano\")\nIf Not sEditor Then sEditor = system.find(\"vi\")\nIf sEditor Then\n    env[\"EDITOR\"] = sEditor\n    $editor = sEditor\nEndif\n"
+    Dim sText As String = File.Load(sPath)
+
+    If InStr(sText, sOld) = 0 Then Return
+    File.Save(sPath, Replace(sText, sOld, sNew))
+
+Catch
+    Error ("Unable to correct onstart :");; Error.text
 
 End
 

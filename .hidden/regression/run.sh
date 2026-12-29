@@ -66,8 +66,8 @@ unset SHAREDMEM_PRIVATE SHAREDMEM_PRIVATE_TAG
 
 gshrun() { "${GSHCMD[@]}" -s zqreg "$@"; }
 
-# the first start of a new segment loads the profile and prints a line about it
-(cd "$WORK" && gshrun -c 'echo ready' </dev/null >/dev/null 2>&1)
+# only a session at a terminal loads the profile, the tests use its shortcuts (foreach): one short session first
+(cd "$WORK" && { sleep 4; printf 'exit\r'; sleep 2; } | timeout 60 script -qfc "$GSH" /dev/null >/dev/null 2>&1)
 
 clean() {      # remove colours and terminal titles, the work directory becomes <WORK>
     sed -e 's/\x1b\][^\x07]*\x07//g' -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r$//' -e "s#$WORK#<WORK>#g"
