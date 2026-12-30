@@ -22,5 +22,18 @@ short
 short
 short
 short
+6 a command in the middle that makes the text longer, or writes many errors
+60000 60000 60000 60000 60000 60000 60000 60000 60000 60000 60000 60000
+60000
+60000
+7 a first command that never ends
+y
+y
+y
+y
+8 the same in a sub, it runs in gsh itself
+y
+60000 60000 60000 60000 60000 60000 60000 60000 60000 60000 60000 60000
+gsh goes on
 status 0
 Green = Gambas class

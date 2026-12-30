@@ -167,6 +167,79 @@ Private Const ChildGsh As String = "IIf(Env[\"APPDIR\"], [Env[\"APPDIR\"] &/ \"/
 
 ' put before a command with 2>&1 : sh makes stderr the same pipe as stdout, then becomes the command (same pid and
 ' exit status). The AppImage's own dash, the host /bin/sh can not start the programs of the AppImage
+
+'' Parts of a program with a pipe, see PipeWrites. gsh_pipestop ends a command whose output nobody reads any more.
+'' One that goes on all the same loses its pipe : without a parent its events are off and Gambas closes it
+Private Const PIPE_STOP As String = "Public Sub gsh_pipestop(hProc As Process)\n"
+    "If hProc.State <> Process.Running Then Return\n"
+    "Dim iUnread As Integer\nTry iUnread = hProc.Tag\nhProc.Tag = iUnread + 1\n"
+    "If iUnread > 64 Then\nObject.Detach(hProc)\nElse\ngsh_kill(hProc.Id, 15)\nEndif\n"
+    "End\n"
+
+'' the pipes this program has : gsh_pipelist before a command starts, gsh_pipenew gives the numbers of the new ones,
+'' the input, the output and the errors of the command (-1 : not there)
+Private Const PIPE_LIST As String = "Public Sub gsh_pipelist()\n"
+    "Dim sFd As String\n"
+    "gsh_oldpipes.Clear()\n"
+    "For Each sFd In Dir(\"/proc/self/fd\")\n"
+    "Try gsh_oldpipes.Add(Stat(\"/proc/self/fd/\" & sFd, False).Link)\n"
+    "Next\n"
+    "End\n"
+
+Private Const PIPE_NEW As String = "Public Sub gsh_pipenew() As Integer[]\n"
+    "Dim sFd As String\nDim sLink As String\nDim sFlags As String\nDim aPipe As Integer[] = [-1, -1, -1]\n"
+    "For Each sFd In Dir(\"/proc/self/fd\").Sort(gb.Natural)\n"
+    "sLink = \"\"\n"
+    "Try sLink = Stat(\"/proc/self/fd/\" & sFd, False).Link\n"
+    "If Not (sLink Begins \"pipe:\") Then Continue\n"
+    "If gsh_oldpipes.Exist(sLink) Then Continue\n"
+    "Try sFlags = Split(File.Load(\"/proc/self/fdinfo/\" & sFd), \"\\n\")[1]\n"
+    "If Error Then Continue\n"
+    "If Right$(sFlags, 1) = \"1\" Then\naPipe[0] = CInt(sFd)\n"
+    "Else If aPipe[1] = -1 Then\naPipe[1] = CInt(sFd)\n"
+    "Else\naPipe[2] = CInt(sFd)\nEndif\n"
+    "Next\n"
+    "Return aPipe\n"
+    "End\n"
+
+'' waits for a command : 1 its input has room (or it has ended), 2 it has output, 4 it has errors to read. A pipe
+'' that the command closed is taken out of the list, else poll would come back at once for ever
+Private Const PIPE_WAIT As String = "Public Sub gsh_pipewait(aPipe As Integer[], bShort As Boolean) As Integer\n"
+    "Dim pFds As Pointer\nDim i As Integer\nDim iEvent As Integer\nDim iReady As Integer\n"
+    "If aPipe[0] < 0 Then Return 1\n"
+    "pFds = Alloc(24)\n"
+    "For i = 0 To 2\n"
+    "Integer@(pFds + i * 8) = aPipe[i]\n"
+    "Integer@(pFds + i * 8 + 4) = 1\n"
+    "Next\n"
+    "Integer@(pFds + 4) = 4\n"
+    "Dim iCount As Integer = 3\nDim iWait As Integer = 1000\n"
+    "If bShort Then\niCount = 1\niWait = 10\nEndif\n"
+    "If gsh_poll(pFds, iCount, iWait) > 0 Then\n"
+    "For i = 0 To iCount - 1\n"
+    "iEvent = Lsr(Integer@(pFds + i * 8 + 4), 16)\n"
+    "If i = 0 Then\nIf iEvent Then iReady = 1\n"
+    "Else If iEvent And 1 Then\niReady = iReady Or (i * 2)\n"
+    "Else If iEvent Then\naPipe[i] = -1\nEndif\n"
+    "Next\n"
+    "Endif\n"
+    "Free(pFds)\n"
+    "Return iReady\n"
+    "End\n"
+
+'' the text in a pipe but for its last byte, &H541B is FIONREAD. A File on that number does not do : Close makes
+'' Gambas forget the pipe, the command's errors were not read any more
+Private Const PIPE_READ As String = "Public Sub gsh_piperead(iFd As Integer) As String\n"
+    "Dim pText As Pointer = Alloc(65536)\nDim iLen As Long\nDim sText As String\n"
+    "Integer@(pText) = 0\n"
+    "If gsh_ioctl(iFd, &H541B, pText) = 0 Then iLen = Integer@(pText) - 1\n"
+    "If iLen > 0 Then iLen = gsh_read(iFd, pText, Min(iLen, 65536))\n"
+    "If iLen > 0 Then sText = String@(pText, iLen)\n"
+    "sText = Left$(sText & \" \", Len(sText))\n"
+    "Free(pText)\n"
+    "Return sText\n"
+    "End\n"
+
 Private Const MergedStdErr As String = "[IIf(Env[\"APPDIR\"], Env[\"APPDIR\"] &/ \"/usr/bin/dash\", \"/bin/sh\"), \"-c\", \"exec \\\"$@\\\" 2>&1\", \"sh\"]"
 
 Fast Unsafe Private Sub ChildShmOption() As String
@@ -830,6 +903,8 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
         CmdErr[j] = ""
     Next
 
+    If Not (AsFunction And ReturnSet) Then PipeWrites(BaseName, CmdIo, CmdErr, CmdExec)
+
     For Each sym In CmdIo   ' setup all the read functions
         Dim Vset As String[] = Split(sym, "|", "\"\"", True, True)
         If sym <> "" Then
@@ -883,6 +958,8 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
             CmdExec[i] &= " as \"mRead" & BaseName & Str(i) & "\"\n"
         Endif
 
+        If InStr(CmdExec[i], "gsh_pipelist()") Then CmdExec[i] &= "mPipe" & BaseName & Str(i) & " = gsh_pipenew()\n"
+
         If gsh.jobctl Then
             Dim StartCopy As Integer = InStr(CmdExec[i], "''#", 0, gb.IgnoreCase)
             If StartCopy > 0 Then Startcopy += 3 ' len of search string
@@ -893,6 +970,15 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
 
         CmdFinal &= CmdExec[i]
     Next
+
+    ' a sub runs in gsh itself : a write to a command that has ended (head -1 < file) ended gsh by SIGPIPE. It is
+    ' ignored while the commands run and set back after them, 1 is SIG_IGN. The commands run already, theirs stays
+    Dim bIgnorePipe As Boolean = CmdList.Max > 0 Or CmdWrite[0] <> ""
+    If bIgnorePipe Then
+        AddExtern("Extern gsh_signal(iSignal As Integer, pAction As Pointer) As Pointer In \"libc:6\" Exec \"signal\"")
+        gsh.LinkTable.Add("Public gsh_oldsignal As Pointer\n", "gsh_oldsignal")
+        CmdFinal &= "gsh_oldsignal = gsh_signal(13, 1)\n"
+    Endif
 
     For Each sym In CmdWrite
         If sym <> "" Then CmdFinal &= sym
@@ -925,6 +1011,7 @@ Private Sub DoProcess(source As String, Optional AsFunction As Boolean = False, 
         For i = CmdList.Max - 1 DownTo 0
             CmdFinal &= "mProc" & BaseName & Str(i) & ".wait()\n"
         Next
+        If bIgnorePipe Then CmdFinal &= "gsh_signal(13, gsh_oldsignal)\n"
         ' exit status of the last command in the pipe, $? in CLI and Gambas lines (global "?") and $laststatus
         CmdFinal &= "SharedMem[\"laststatus\"] = mProc" & BaseName & Str(CmdList.Max) & ".value\nSharedMem[\"?\"] = SharedMem[\"laststatus\"]\n"
     Endif
@@ -1323,6 +1410,129 @@ Fast Unsafe Private Sub BuildClose(procnum As Integer, processnums As Integer[],
 
     finalbuf &= "if alivecount = 0 then LastOne = true\nreturn LastOne\nEnd\n"
     Return finalbuf
+
+End
+
+'' Finish the subs that pass the output of a command on to the next one (CmdIo).
+''
+'' A write into a full pipe waits. When the next command has output of its own that this program must read, both
+'' wait for each other and the pipe hangs, so such a command gets a sub mSend : it writes only what fits and reads
+'' the output and the errors of that command while there is no room.
+'' A command whose readers have all ended is stopped, as SIGPIPE does it in sh (yes | head -1).
+Private Sub PipeWrites(BaseName As String, CmdIo As String[], CmdErr As String[], CmdExec As String[])
+
+    Dim i As Integer
+    Dim iTo As Integer
+    Dim iCount As Integer
+    Dim sWrite As String
+    Dim sRest As String
+    Dim sTo As String
+    Dim aSend As New Integer[]
+    Dim bPipe As Boolean
+
+    For i = 0 To CmdIo.Max
+        If CmdIo[i] = "" Then Continue
+        iCount = 0
+        sRest = CmdIo[i]
+        For iTo = 0 To CmdIo.Max
+            sTo = BaseName & Str(iTo)
+            sWrite = "Try write #mProc" & sTo & ", sInput, sInput.len\n"
+            If InStr(CmdIo[i], sWrite) = 0 Then Continue
+            Inc iCount
+            sRest = Replace(sRest, sWrite, "")
+            If CmdIo[iTo] <> "" Or CmdErr[iTo] <> "" Then
+                If Not aSend.Exist(iTo) Then aSend.Add(iTo)
+                CmdIo[i] = Replace(CmdIo[i], sWrite, "If Not mSend" & sTo & "(sInput) Then Inc iGone\n")
+            Else
+                CmdIo[i] = Replace(CmdIo[i], sWrite, sWrite & "If Error Then Inc iGone\n")
+            Endif
+        Next
+        If iCount = 0 Then Continue
+        bPipe = True
+        CmdIo[i] = Replace(CmdIo[i], "Dim sInput as string\n", "Dim sInput as string\nDim iGone As Integer\n")
+        ' only when its output goes nowhere else, a file for example
+        If sRest = SetIoSub(i, BaseName) Then
+            CmdIo[i] &= "If iGone = " & Str(iCount) & " Then gsh_pipestop(mProc" & BaseName & Str(i) & ")\n"
+        Endif
+    Next
+
+    If Not bPipe Then Return
+
+    AddExtern("Extern gsh_kill(iPid As Integer, iSignal As Integer) As Integer In \"libc:6\" Exec \"kill\"")
+    gsh.LinkTable.Add(PIPE_STOP, "gsh_pipestop")
+    If aSend.Count = 0 Then Return
+
+    AddExtern("Extern gsh_poll(pFds As Pointer, nFds As Long, iWait As Integer) As Integer In \"libc:6\" Exec \"poll\"")
+    gsh.LinkTable.Add("Public gsh_oldpipes As New String[]\n", "gsh_oldpipes")
+    gsh.LinkTable.Add(PIPE_LIST, "gsh_pipelist")
+    gsh.LinkTable.Add(PIPE_NEW, "gsh_pipenew")
+    gsh.LinkTable.Add(PIPE_WAIT, "gsh_pipewait")
+    AddExtern("Extern gsh_ioctl(iFd As Integer, iRequest As Long, pValue As Pointer) As Integer In \"libc:6\" Exec \"ioctl\"")
+    AddExtern("Extern gsh_read(iFd As Integer, pText As Pointer, iLen As Long) As Long In \"libc:6\" Exec \"read\"")
+    gsh.LinkTable.Add(PIPE_READ, "gsh_piperead")
+    For Each iTo In aSend
+        sTo = BaseName & Str(iTo)
+        gsh.LinkTable.Add("Public mPipe" & sTo & " As Integer[]\n", "mPipe" & sTo)
+        gsh.LinkTable.Add(BuildSend(sTo, CmdIo[iTo] <> "", CmdErr[iTo] <> ""), "mSend" & sTo)
+        ' mSend calls this sub too, Last is another command then
+        If CmdIo[iTo] <> "" Then
+            gsh.LinkTable.Add("Public mLeave" & sTo & " As Integer\n", "mLeave" & sTo)
+            CmdIo[iTo] = Replace(CmdIo[iTo], "read #last, lof(last)", "read #mProc" & sTo & ", lof(mProc" & sTo & ") - mLeave" & sTo)
+        Endif
+        CmdExec[iTo] = "gsh_pipelist()\n" & CmdExec[iTo]
+    Next
+
+End
+
+Private Sub AddExtern(sExtern As String)
+
+    If Not gsh.ExternTable.Exist(sExtern) Then gsh.ExternTable.Add(sExtern)
+
+End
+
+'' The sub that writes to command sTo, whose own output (bRead) or errors (bError) this program reads.
+'' It returns False when that command does not read any more.
+'' 4096 bytes is what always fits when poll says there is room.
+'' It leaves one byte in what it reads : Gambas may have seen the text already, its event comes after this sub, and
+'' an empty pipe is the end of the command for it. With only that byte there (bShort) it looks at the room
+'' again after 10 ms
+Private Sub BuildSend(sTo As String, bRead As Boolean, bError As Boolean) As String
+
+    Dim s As String
+
+    s = "Public Sub mSend" & sTo & "(sText As String) As Boolean\n"
+        "Dim iPos As Integer\nDim iReady As Integer\nDim iLen As Integer\nDim sError As String\nDim bShort As Boolean\n"
+        "For iPos = 1 To Len(sText) Step 4096\n"
+        "Do\n"
+        "iReady = gsh_pipewait(mPipe" & sTo & ", bShort)\n"
+        "If iReady And 1 Then Break\n"
+        "bShort = Not bShort\n"
+    If bRead Then
+        s &= "If iReady And 2 Then\n"
+            "iLen = 0\n"
+            "Try iLen = Lof(mProc" & sTo & ")\n"
+            "If iLen > 1 Then\n"
+            "bShort = False\n"
+            "mLeave" & sTo & " = 1\n"
+            "mRead" & sTo & "_read()\n"
+            "mLeave" & sTo & " = 0\n"
+            "Endif\n"
+            "Endif\n"
+    Endif
+    If bError Then
+        s &= "If iReady And 4 Then\n"
+            "sError = gsh_piperead(mPipe" & sTo & "[2])\n"
+            "If Len(sError) Then\n"
+            "bShort = False\n"
+            "mRead" & sTo & "_error(sError)\n"
+            "Endif\n"
+            "Endif\n"
+    Endif
+    s &= "Loop\n"
+        "Try Write #mProc" & sTo & ", Mid$(sText, iPos, 4096), Min(4096, Len(sText) - iPos + 1)\n"
+        "If Error Then Return False\n"
+        "Next\nReturn True\nEnd\n"
+    Return s
 
 End
 

@@ -2127,6 +2127,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
     If containsGlobal Or linktable.count > 0 Then
 
         AlreadyLinked = New String[]
+        Dim aProcess As New String[]                           ' the commands of the program, mProc...
         ProgPart1 = "#!/usr/bin/env -S gsh -u --\n"             ' a compiled script runs through gsh and gb.scripter
 
         While LinkTable.COUNT
@@ -2135,6 +2136,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
                 AlreadyLinked.Add(LinkTable.first)
                 Dim sLinked As String = linktable.first
                 Dim sSource As String = linktable[sLinked]
+                If sSource Begins "Public mProc" Then aProcess.Add(sLinked)
                 Dim bFirst As Boolean = Left(sLinked, 6) == "class." Or Left(sLinked, 7) == "struct."
                 Dim iOffset As Integer = Len(Program)
                 If bFirst Then
@@ -2199,9 +2201,16 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         Else
             sScriptFile = Temp("gsh_") & ".gsh"
         Endif
+        ' Quit switches the events off and still waits for the output of a command that just ended, for ever :
+        ' Ctrl-C did not stop yes | cat. A command without a parent has its output thrown away
+        Program &= "Private Sub gsh_leave()\n"
+        For Each sinsert In aProcess
+            Program &= "Try Object.Detach(" & sinsert & ")\n"
+        Next
+        Program &= "End\n"
         ' SIGTERM (kill $!) ends the commands the program started too, they are not killed with it and would keep running
         Program &= "Public sub application_signal(sigtype as integer)\nif sigtype = 2 then\n'print \"Task Exit forced\"\n"
-            "quit 0\nelse if sigtype = 15 then\ntry exec [\"pkill\", \"-TERM\", \"-P\", cstr(application.id)] wait\nquit 143\n"
+            "gsh_leave()\nquit 0\nelse if sigtype = 15 then\ntry exec [\"pkill\", \"-TERM\", \"-P\", cstr(application.id)] wait\ngsh_leave()\nquit 143\n"
             "endif \nend\n"
         ' ScriptTrace is there when gb.scripter compiled the program with -g: it names the line of the script. The text of
         ' the program is the same with and without it, so there is one copy of it in the cache
@@ -2229,7 +2238,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
             "quit process.lastvalue\nCatch\n"
         "gsh_error(error.text, error.where, error.backtrace)\n" &
             IIf(NoWait, "", "Try SharedMem[\"gsherr.\" & Env[\"GSH_PID\"]] = True\n") &      ' tell this gsh the program failed, see ScriptErrorKey
-            "quit 2\nend\n"
+            "gsh_leave()\nquit 2\nend\n"
         'SharedMem["execprog"] = ExecBuffer
         If Not CompileOnly Then
             Dim ScriptName As String = sScriptFile
