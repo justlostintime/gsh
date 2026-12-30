@@ -1,3 +1,6 @@
+* Wed Dec 30 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- update to manage correct line number mapping to the script/gambas built code
+
 * Tue Dec 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 27 (1.8.5-27, 1.8.5-0ubuntu27): bundles gb.scripter 3.22.8: Export inside a class of a script exports that class (before, the main module)
 - playground stops when its input has ended (Ctrl+D, or no input) instead of asking for ever
