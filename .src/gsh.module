@@ -597,7 +597,7 @@ Public Sub ProcessOptions() As String[]
     If bReadVersions Then
         Print ("gsh :");; $Version
         Print ("SharedMem :");; SharedMem.Version
-        Print ("Script :");; Script.Version
+        Print ("Script :");; Script.ScripterVersion
         For Each c As Component In components
             Print c.name;; ":";; c.version
         Next
