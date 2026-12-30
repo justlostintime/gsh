@@ -1,5 +1,9 @@
 * Wed Dec 30 2026 Brian G <justlostintime@gmail.com> 1.8.5
-- update to manage correct line number mapping to the script/gambas built code
+- package revision 29 (1.8.5-29, 1.8.5-0ubuntu29): bundles gb.scripter 3.22.9: Main in a module with the startup name works again, #Script Property is accepted again, RunGetResponse works with scripts that write several errors
+- gsh -v shows the version of gb.scripter by Script.ScripterVersion
+
+* Wed Dec 30 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 28: gsh -g (or GSH_DEBUG=1, or the global gsh_debug): errors of a running script name the script and its line, in its subs too
 
 * Tue Dec 29 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 27 (1.8.5-27, 1.8.5-0ubuntu27): bundles gb.scripter 3.22.8: Export inside a class of a script exports that class (before, the main module)
