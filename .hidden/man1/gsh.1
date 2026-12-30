@@ -68,6 +68,9 @@ Run a script made by compile, gsh -u -- script args. This is the #! line of comp
 \fB\ --\fR
 Ends the gsh options. Everything after it is passed to the -r sub or the -f script, so arguments such as -x are not read as gsh options, gsh -r mysub -- -x --color=auto
 .TP
+\fB\-g --debug\fR
+Errors of a running script name the script and its line, also in its subs and in the scripts it starts: gsh -g myscript, or gsh -u -g -- myscript for a compiled one. The environment variable GSH_DEBUG=1 and the global variable $gsh_debug = true do the same, 0 or false turns it off
+.TP
 \fB\ -s --shmname <Database name>\fR
 Shared Memory Name for application
 .TP

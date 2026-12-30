@@ -1,0 +1,7 @@
+zqmain:6: Division by zero
+zqmain:6: Division by zero
+Gsh error in script:"Division by zero"
+zqsubs:6: Null object
+gsh local execute error :zqouter [Null object]
+zqglobal:4: Division by zero
+zqcompiled:5: Division by zero

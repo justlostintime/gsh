@@ -7,7 +7,10 @@
 '' place in the script (Note). The program's text goes through many hands before it is compiled, so it carries no
 '' marks: Where finds the noted lines in it again, in order, and only when there is an error.
 ''
-'' There is one LineMap for each program built. It takes the lines noted since the last one.
+'' There is one LineMap for each program built. It takes the lines noted since the last one. The answers are given as a
+'' LineXref, the cross reference of gb.scripter: Program for a program, OfClass for the class file of a sub or class.
+
+Class LineXref
 
 Static Public ScriptFile As String               ' the script file being read, "" for anything else
 Static Public LinesRead As Integer               ' its lines read so far
@@ -18,7 +21,7 @@ Static Private $aText As New String[]            ' the lines noted
 Static Private $aLine As New Integer[]           ' and their places
 Static Private $cKept As New Collection          ' a sub, class or struct a script defined -> [its file, its text, its lines]
 
-Static Private $aSub As Variant[]                ' the sub or class being compiled: [name, lines, file]
+Static Private $aSub As Variant[]                ' the sub or class being compiled, after the subs it calls: [lines, file] of each
 
 Private $sFile As String
 Private $aMyText As String[]
@@ -138,30 +141,56 @@ Static Private Sub Places(sName As String, sSource As String, aMade As Integer[]
 
 End
 
-'' The sub or class sName with the source sSource is compiled next. aMade: LinkedLines, as PreProcBuffer left it for it
-Static Public Sub Compiling(sName As String, sSource As String, aMade As Integer[])
+'' The sub or class sName with the source sSource is compiled next. aMade: LinkedLines, as PreProcBuffer left it for it.
+'' aLink: the subs it calls, put before it in the class file, each as LinkedSub gave it
+Static Public Sub Compiling(sName As String, sSource As String, aMade As Integer[], aLink As Variant[])
 
-    Dim aPlace As Variant[] = Places(sName, sSource, aMade)
-
-    $aSub = [sName, aPlace[0], aPlace[1]]
+    $aSub = aLink
+    $aSub.Add(LinkedSub(sName, sSource, aMade, aMade.Count))
 
 End
 
-'' Where line iLine of the class file sText made from that sub or class comes from, "" when it is not known. Its own
-'' lines are the last ones of the file: what SubCls puts before them, or takes out there, does not move them from the end
-Static Public Sub InClass(sText As String, iLine As Integer, bClass As Boolean) As String
+'' The places of the iCount lines PreProcBuffer made from the sub sName, and the file or sub they are in
+Static Public Sub LinkedSub(sName As String, sSource As String, aMade As Integer[], iCount As Integer) As Variant[]
 
-    Dim aPlace As Integer[]
-    Dim iPos As Integer
+    Dim aPlace As Variant[] = Places(sName, sSource, aMade)
+    Dim aLine As Integer[] = aPlace[0].Copy()
 
-    If Not $aSub Then Return ""
-    aPlace = $aSub[1]
-    iPos = aPlace.Count - (Split(sText, "\n").Count - 1 - iLine)
-    If Not bClass Then iPos += 2                              ' the empty line and system_break after a sub
-    If iPos < 1 Or If iPos > aPlace.Count Then Return ""
-    If aPlace[iPos - 1] = 0 Then Return ""
-    If $aSub[2] Then Return File.Name($aSub[2]) & ":" & CStr(aPlace[iPos - 1])
-    Return Replace($aSub[0], ".", " ") & ":" & CStr(aPlace[iPos - 1])
+    aLine.Resize(iCount)
+    If aPlace[1] = "" Then aPlace[1] = Replace(sName, ".", " ")
+    Return [aLine, aPlace[1]]
+
+End
+
+'' Where the lines of the class file sName with the text sText come from, made from that sub or class. The subs it calls
+'' and its own lines are the last ones of the file: what SubCls puts before them does not move them from the end
+Static Public Sub OfClass(sText As String, sName As String, bClass As Boolean) As LineXref
+
+    Dim hXref As New LineXref
+    Dim aPlace, aLine As Integer[]
+    Dim aSource As New String[]
+    Dim iPos, iLine, iCount, i As Integer
+
+    If Not $aSub Then Return hXref
+    aPlace = New Integer[]
+    For Each aPart As Variant[] In $aSub
+        aLine = aPart[0]
+        aPlace.Insert(aLine)
+        For i = 1 To aLine.Count
+            aSource.Add(aPart[1])
+        Next
+    Next
+    iCount = Split(sText, "\n").Count
+    For iLine = 1 To iCount
+        iPos = aPlace.Count - (iCount - 1 - iLine)
+        If Not bClass Then iPos += 2                          ' the empty line and system_break after a sub
+        If iPos < 1 Or If iPos > aPlace.Count Then
+            hXref.Add(sName)
+        Else
+            hXref.Add(sName, aSource[iPos - 1], aPlace[iPos - 1])
+        Endif
+    Next
+    Return hXref
 
 End
 
@@ -188,28 +217,40 @@ Public Sub Body(sText As String, iOffset As Integer)
 
 End
 
-'' Where line iLine of the program sProgram comes from: "script:line", "sub name:line", or "" when it is not known
-Public Sub Where(sProgram As String, iLine As Integer) As String
+'' Where the lines of the program sProgram come from: a script, or a sub (as "sub name"). sName: its name in the LineXref
+Public Sub Program(sProgram As String, sName As String) As LineXref
 
+    Dim hXref As New LineXref
     Dim aPlace As Integer[]
-    Dim iFirst, iOffset As Integer
+    Dim aLine As New Integer[]
+    Dim aSource As New String[]
+    Dim iFirst, iOffset, i As Integer
+    Dim sSource As String
 
+    aLine.Resize(Split(sProgram, "\n").Count)
+    aSource.Resize(aLine.Count)
+    aLine.Fill(-1)
     For Each aPart As Variant[] In $aPart
         iOffset = aPart[0]
         If Not aPart[1] Then iOffset += $iFirstLen
         iFirst = Split(Left(sProgram, iOffset), "\n").Count              ' the program line the part begins on
         If iOffset = 0 Then iFirst = 1
-        If iLine < iFirst Then Continue
         If TypeOf(aPart[3]) = gb.String Then
             aPlace = Match(aPart[3], $aMyText, $aMyLine)
         Else
             aPlace = aPart[3]
         Endif
-        If iLine - iFirst >= aPlace.Count Then Continue
-        If aPlace[iLine - iFirst] = 0 Then Return ""
-        If aPart[4] Then Return File.Name(aPart[4]) & ":" & CStr(aPlace[iLine - iFirst])
-        Return Replace(aPart[2], ".", " ") & ":" & CStr(aPlace[iLine - iFirst])
+        sSource = aPart[4]
+        If sSource = "" Then sSource = Replace(aPart[2], ".", " ")
+        For i = 0 To Min(aPlace.Max, aLine.Max - iFirst + 1)
+            If aLine[iFirst - 1 + i] >= 0 Then Continue                  ' the first part that has the line
+            aLine[iFirst - 1 + i] = aPlace[i]
+            aSource[iFirst - 1 + i] = sSource
+        Next
     Next
-    Return ""
+    For i = 0 To aLine.Max
+        hXref.Add(sName, aSource[i], Max(aLine[i], 0))
+    Next
+    Return hXref
 
 End

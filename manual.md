@@ -645,6 +645,15 @@ block.
        and run, gsh exits with the exit code of the script. SIGTERM,
        SIGHUP, SIGINT and SIGQUIT sent to gsh -u are passed on to the
        script; a script ended by a signal gives 128 + its number.
+  -g --debug Errors of a running script name the script and its line,
+       myscript:12: Null object, also in its subs and in the scripts it
+       starts. gsh -g myscript, or gsh -u -g -- myscript for a compiled one.
+       The same without the option: the environment variable GSH_DEBUG=1, or
+       the global variable $gsh_debug = true (0 or false turns it off).
+       A script is stored compiled once, with the lines or without: with
+       -g one without them is compiled again. Fast is left out with -g, and
+       the Debug and Assert lines of a script work. Without -g only the
+       errors of the compiler name the line.
   -s --shmname The name of the in memory database to use.
        Defaults to username. Two in-memory files are created, data segment and
        Index/Collection segment

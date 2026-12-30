@@ -3,6 +3,7 @@
 Export
 'Fast Unsafe
 Class SharedMem
+Class LineXref
 
 Public Struct subload
     iIsSub As Boolean               ' true as sub, false as class
@@ -13,7 +14,12 @@ Public Struct subload
     iMd5 As String
     bUSEIncluded As Boolean
     bGuiNeeded As Boolean
+    hLines As Object                ' the LineXref of its class file when it was compiled with lines (gsh -g)
+    sFile As String                 ' the name of that class file
+    sText As String                 ' and its text
 End Struct
+
+Private Const XREF_FILE As String = "script.linexref"         ' in an archive compiled with lines, as gb.scripter does
 
 Public SubsAndClasses As New Collection(gb.ignorecase)
 Private $sPluginPath As String
@@ -254,14 +260,28 @@ Public Function CompileIt(sname As String, SourceFile As String, Optional Compil
     Dim sCached As String = ""
     If Not ExecuteProject Then sCached = CacheEntry(sPath, sName)
     Dim bCached As Boolean = sCached <> "" And Exist(sCached)
+    Dim bLines As Boolean = Not ExecuteProject And gsh.WithLines()
+
+    cObject.hLines = Null
+    If bLines Then
+        cObject.hLines = LineMap.OfClass(SourceFile, sName, IsClass)
+        cObject.sFile = sName
+        cObject.sText = SourceFile
+        ' there is one copy in the cache, with lines or without: one without is compiled again
+        If bCached Then bCached = InStr(File.Load(sCached), XREF_FILE) > 0
+        If Not bCached Then
+            cObject.hLines.Save(sPath &/ XREF_FILE)
+            File.Save(sPath &/ ".src" &/ sName & ".class", WithoutFast(SourceFile))
+        Endif
+    Endif
 
     ' Compile, archive, load and finally get the plugin class
     ' No -b (forced bytecode version): plugins are compiled and loaded on this machine, so the
     ' local compiler default always matches the runtime. Forcing old bytecode (-b 3.18) made
     ' JIT (Fast) subs crash with "Stack mismatch in JIT function" on newer runtimes.
     If Not bCached Then
-        Dim scmd As String = "gbc3 -a  " & sPath & " 2>&1"
-        Shell scmd To sRes ' include the -g flag to have Debug enabled
+        Dim scmd As String = If(bLines, "gbc3 -ag ", "gbc3 -a ") & sPath & " 2>&1"
+        Shell scmd To sRes
         If Process.LastValue Then
             'Error "Compile error sPath=[" & sPath & "]"
             'Error.Raise(Subst$(("Compiler error:{\n&1\n}"), sRes))
@@ -312,7 +332,7 @@ Catch
     Dim sWhere As String
     Dim s As String[] = Split(sText, ":", "", True)
     If s.Count > 4 And If s[0] = sName & ".class" Then         ' class:line:column: error: message
-        Try sWhere = LineMap.InClass(SourceFile, CInt(s[1]), IsClass)
+        Try sWhere = LineMap.OfClass(SourceFile, sName, IsClass).Where(sName, CInt(s[1]))
         If sWhere <> "" Then sText = sWhere & ": " & Trim(s.Copy(4, s.Count - 4).Join(":"))
     Endif
     Dim emsg As String = "\n\x1b[33mCompiler Error - " & sText & " \x1b[0m "
@@ -324,6 +344,77 @@ Catch
         Print
     Endif
     Error.Raise("Compile completed with errors : " & cname & " : " & emsg)
+
+End
+
+'' Fast code has no line numbers in Gambas: with lines a sub runs without Fast. The line stays, as a comment
+Private Sub WithoutFast(sText As String) As String
+
+    Dim aLine As String[] = Split(sText, "\n")
+
+    For i As Integer = 0 To aLine.Max
+        If Lower(Trim(aLine[i])) = "fast" Or If Lower(Trim(aLine[i])) = "fast unsafe" Then aLine[i] = "' " & aLine[i]
+    Next
+    Return aLine.Join("\n")
+
+End
+
+'' True when the sub or class was compiled with lines (gsh -g)
+Public Sub HasLines(index As String) As Boolean
+
+    index = Split(index, ".")[1]
+    If Not SubsAndClasses.exist(index) Then Return False
+    Return SubsAndClasses[index].hLines <> Null
+
+End
+
+'' Where an error in the running sub or class comes from, "script:line" or "sub name:line"; "" when it is not known.
+'' sPlace is Error.Where, aBack Error.Backtrace: the sub's own line is there when a library it called failed
+Public Sub Where(index As String, sPlace As String, aBack As String[]) As String
+
+    Dim iLine As Integer = FileLine(index, sPlace, aBack)
+    Dim hSub As Subload
+
+    If iLine = 0 Then Return ""
+    hSub = SubsAndClasses[Split(index, ".")[1]]
+    Return hSub.hLines.Where(hSub.sFile, iLine)
+
+End
+
+'' Lists the class file of the sub with the line of that error marked
+Public Sub ListError(index As String, sPlace As String, aBack As String[])
+
+    Dim iLine As Integer = FileLine(index, sPlace, aBack)
+    Dim hSub As Subload
+
+    If iLine Then
+        hSub = SubsAndClasses[Split(index, ".")[1]]
+        DoListing(hSub.sText, iLine)
+    Else
+        DoListing(SharedMem[index])
+    Endif
+
+End
+
+'' The line of the class file the error is on, the first one with a known place; 0 when there is none
+Private Sub FileLine(index As String, sPlace As String, aBack As String[]) As Integer
+
+    Dim aPart, aPlace As String[]
+    Dim hSub As Subload
+
+    index = Split(index, ".")[1]
+    If Not SubsAndClasses.exist(index) Then Return 0
+    hSub = SubsAndClasses[index]
+    If Not hSub.hLines Then Return 0
+    aPlace = [sPlace]
+    If aBack Then aPlace.Insert(aBack)
+    For Each sPlace In aPlace
+        aPart = Split(sPlace, ".")                              ' [component].class.method.line
+        If aPart.Count < 3 Or If Not IsInteger(aPart[aPart.Max]) Then Continue
+        If Lower(aPart[aPart.Max - 2]) <> Lower(hSub.sFile) Then Continue
+        If hSub.hLines.Where(hSub.sFile, CInt(aPart[aPart.Max])) <> "" Then Return CInt(aPart[aPart.Max])
+    Next
+    Return 0
 
 End
 
@@ -393,9 +484,8 @@ Public Sub DoListing(thefile As Variant, Optional errorline As Integer = 0, erro
 
     Dim list As String[]
 
-    Print TypeOf(thefile)
     If TypeOf(thefile) = gb.string Then
-        list = Split(thefile, "\n", "\"\"", True, True)
+        list = Split(thefile, "\n")                              ' empty lines count, or the wrong line is marked
     Else If TypeOf(thefile) = gb.object And Object.Class(thefile).name = "String[]" Then
         list = thefile
     Else

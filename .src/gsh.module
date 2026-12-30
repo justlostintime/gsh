@@ -5,6 +5,7 @@ Export
 
 Class ScripterExecute
 Class ScripterRun
+Class LineXref
 Class Script
 Class ScriptCompileErrors
 Class CompileErrorMsg
@@ -141,6 +142,7 @@ Extern unsetenv(sName As String) As Integer In "libc:6"
 'Extern SignalSend(sigpid As Integer, Sig As Integer) As Integer In "libc:6" Exec "kill"
 
 Public DoTrace As Boolean = False
+Private $bLinesGlobal As Boolean = False                 ' GSH_DEBUG was set here for the global gsh_debug, see WithLines
 Private ScriptErrorFound As Boolean = False             ' a gsh error in a script, stop it and exit 1
 Public LastStatus As Integer = 0                          ' exit status of the last command gsh ran, 0 = success; && and || after a sub test it, gsh -r exits with it
 Private BgScriptCount As Integer = 0                      ' each background program gets its own script file
@@ -156,6 +158,38 @@ Public EnvSync As SyncEnv
 
 Class Sharedmem
 Class SharedMemSymbol
+
+'' True when the errors of running scripts are to name the script and its line: gsh -g, the environment variable GSH_DEBUG
+'' or the global variable gsh_debug, not 0 or false. The option and the global set the environment variable, so the
+'' gsh and gsh -u scripts started from here do the same
+Public Sub WithLines() As Boolean
+
+    Dim bGlobal As Boolean
+
+    If $bLinesGlobal Or If Env["GSH_DEBUG"] = "" Then
+        If SharedMem.Exist("gsh_debug") Then bGlobal = IsOn(CStr(SharedMem["gsh_debug"]))
+        If bGlobal <> $bLinesGlobal Then
+            Env["GSH_DEBUG"] = If(bGlobal, "1", "")
+            $bLinesGlobal = bGlobal
+        Endif
+    Endif
+    Return IsOn(Env["GSH_DEBUG"])
+
+End
+
+Private Sub IsOn(sValue As String) As Boolean
+
+    sValue = Lower(Trim(sValue))
+    Return sValue <> "" And sValue <> "0" And sValue <> "false" And sValue <> "f" And sValue <> "off"
+
+End
+
+'' The name a sub has in its script: gsh calls the subs of a script gss_<script>_<hash>_<level>_<name>
+Public Sub SubName(Method As String) As String
+
+    Return RegExp.Replace(Method, "^gss_.*_[0-9a-f]{8}_[0-9]+_", "", RegExp.Caseless)
+
+End
 
 '' Set the trace level while running the script
 Public Sub settrace(setting As Boolean, Optional level As Integer = TraceLevel)    ' this function turns on the compile tracing
@@ -360,7 +394,8 @@ ClassesToLoad As String[] = [
     "VerifyFileType",
     "texthighlighter",
     "HereDoc",
-    "LineMap"
+    "LineMap",
+    "LineXref"
 ]
 
 ' Public Sub mycreen_resize()
@@ -489,7 +524,10 @@ Private Sub RunCompiledScript()
     Signal[Signal.SIGHUP].Catch
     Signal[Signal.SIGINT].Catch
     Signal[Signal.SIGQUIT].Catch
-    Dim vResult As Variant = ScripterRun(sScript, [], aScriptArgs, True)
+    Dim aOption As New String[]
+    Env["GSH_LINES"] = ""                                       ' of the gsh that started this one
+    If IsOn(Env["GSH_DEBUG"]) Then aOption.Add("-g")            ' no shared memory here, so no global variable
+    Dim vResult As Variant = ScripterRun(sScript, aOption, aScriptArgs, True)
     If TypeOf(vResult) = gb.Object And If vResult Is Process Then
         $hRunScript = vResult
         While $hRunScript.State = Process.Running
@@ -540,6 +578,7 @@ Public Sub ProcessOptions() As String[]
     InLineCommand = Args.Get("c", "command", ("Command to be executed"))
     VarCommandSource = Args.Get("f", "from", ("Execute the content of a global variable as independent script, returns output, gsh -f name -- args"))
     bRunCompiled = Args.Has("u", "run", ("Run a script made by compile, gsh -u -- script args, used by its #! line, must be the first option"))
+    If Args.Has("g", "debug", ("Errors of a running script name the script and its line, also set by GSH_DEBUG=1 or the global gsh_debug")) Then Env["GSH_DEBUG"] = "1"
     LocalFunRun = Args.Get("r", "runline", ("Execute the following command line, gsh -r name -- args, -- ends the gsh options"))
     sCRestOfArgs = Args.End()
 
@@ -718,6 +757,7 @@ Private Sub CompileBuffer(sym As String, buffer As String, Optional componly As 
     proc = PreProcBuffer(buffer, False, True)
     If IsNull(proc) Then Return False
     Dim aMade As Integer[] = LineMap.LinkedLines
+    Dim aLink As New Variant[]                      ' for LineMap: the subs it calls
 
     Dim AlreadyLinked As New String[]
 
@@ -735,7 +775,11 @@ Private Sub CompileBuffer(sym As String, buffer As String, Optional componly As 
                 If linktable.first Like "class*" Then
                     ExtraClasses.add(PreProcBuffer(linktable[linktable.first], True, True), Split(linktable.first, ".")[1])
                 Else
-                    ProcLinks &= PreProcBuffer(linktable[linktable.first], False, True)
+                    Dim sLinkName As String = linktable.first
+                    Dim sLinkSource As String = linktable[sLinkName]
+                    Dim sLinkText As String = PreProcBuffer(sLinkSource, False, True)
+                    ProcLinks &= sLinkText
+                    aLink.Add(LineMap.LinkedSub(sLinkName, sLinkSource, LineMap.LinkedLines, Split(sLinkText, "\n").Count - 1))
                 Endif
             Endif
         Endif
@@ -766,7 +810,7 @@ Private Sub CompileBuffer(sym As String, buffer As String, Optional componly As 
     StructTable.Clear()
     ExternTable.Clear()
 
-    LineMap.Compiling(Lower(sym), buffer, aMade)
+    LineMap.Compiling(Lower(sym), buffer, aMade, aLink)
     SubCls.CompileIt(Lower(sym), FinalProgram, componly, ExtraClasses)
 
     UseTable.Clear()
@@ -1014,10 +1058,20 @@ Public Sub Main()
     Env["GSH_PID"] = CStr(Application.Id)
     ' gsh -u [--] script args : the #! line of a compiled script. Only gb.scripter is needed, the
     ' rest of the start up (components, shared memory, image, profile) is skipped to start as fast as gbs3
-    Dim iRunArg As Integer = Application.Args.All.Find("-u")
-    If iRunArg < 0 Then iRunArg = Application.Args.All.Find("--run")
+    ' gsh -g -u and gsh -u -g : with the lines for its errors
+    Dim aAll As String[] = Application.Args.All.Copy()
+    If aAll.Count > 2 And If ["-g", "--debug"].Exist(aAll[1]) And If ["-u", "--run"].Exist(aAll[2]) Then
+        Env["GSH_DEBUG"] = "1"
+        aAll.Remove(1)
+    Endif
+    Dim iRunArg As Integer = aAll.Find("-u")
+    If iRunArg < 0 Then iRunArg = aAll.Find("--run")
     If iRunArg = 1 Then
-        Dim aRunArgs As String[] = Application.Args.All.Copy(iRunArg + 1, Application.Args.Count - iRunArg - 1)
+        Dim aRunArgs As String[] = aAll.Copy(iRunArg + 1, aAll.Count - iRunArg - 1)
+        If aRunArgs.Count > 0 And If ["-g", "--debug"].Exist(aRunArgs[0]) Then
+            Env["GSH_DEBUG"] = "1"
+            aRunArgs.Remove(0)
+        Endif
         If aRunArgs.Count > 0 And If aRunArgs[0] = "--" Then aRunArgs.Remove(0)
         Try Component.Load(Env["APPDIR"] & Trim(File.Load("gb.scripter")))
         If Error Then
@@ -1848,6 +1902,8 @@ Public Sub ExecLocal(prog As String[], Optional nowait As Boolean = False) As Bo
 
     If SubCls.changed(sObject) Then Return False                    ' we changed it in this session so will reflect this after start
 
+    If WithLines() And If Not SubCls.HasLines(sObject) Then Return False      ' compiled before the lines were wanted: as a script, which has them
+
     If SubCls.HasGui(sObject) Then Return False
     '  If SubCls.HasUse(sObject) Then Return False                     ' If it compiled with a use comp then run externally
     ' In the mean time we will execute this as a script until its reloaded
@@ -1916,11 +1972,16 @@ Public Sub ExecLocal(prog As String[], Optional nowait As Boolean = False) As Bo
         LastStatus = 1                                            ' plain assignment, a SharedMem write could clear Error
         LocalRunning = False
         If Error.text <> "Terminated" Then
+            Dim sErrText As String = Error.Text                       ' the calls below reset Error
+            Dim sErrWhere As String = Error.Where
+            Dim aErrBack As String[] = Error.Backtrace
+            Dim sErrPlace As String = SubCls.Where(sObject, sErrWhere, aErrBack)
             If DoTrace Then
-                Error (("Local Execute error in :") & Method & ":" & Error.where & " @line(" & Split(Error.where, ".")[2] & ") [" & Error.text & "]")
-                SubCls.doListing(SharedMem[sObject], Split(Error.where, ".")[2])
+                Error (("Local Execute error in :") & Method & ":" & sErrWhere & " [" & sErrText & "]")
+                SubCls.ListError(sObject, sErrWhere, aErrBack)
             Endif
-            Error.Raise(("gsh local execute error :") & Method & " at line(" & Split(Error.where, ".")[2] & ") [" & Error.text & "]")
+            If sErrPlace <> "" Then Error.Raise(sErrPlace & ": " & sErrText)
+            Error.Raise(("gsh local execute error :") & SubName(Method) & " [" & sErrText & "]")
         Else
             Error ("[Terminated]")
         Endif
@@ -2142,6 +2203,12 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         Program &= "Public sub application_signal(sigtype as integer)\nif sigtype = 2 then\n'print \"Task Exit forced\"\n"
             "quit 0\nelse if sigtype = 15 then\ntry exec [\"pkill\", \"-TERM\", \"-P\", cstr(application.id)] wait\nquit 143\n"
             "endif \nend\n"
+        ' ScriptTrace is there when gb.scripter compiled the program with -g: it names the line of the script. The text of
+        ' the program is the same with and without it, so there is one copy of it in the cache
+        Program &= "Private Sub gsh_error(stext As String, swhere As String, aback As String[])\n"
+            "Dim htrace As Object\nTry htrace = Class.Load(\"ScriptTrace\").New()\nIf htrace And If Env[\"GSH_LINES\"] <> \"-\" Then\n"
+            "Error htrace.Where(swhere, Env[\"GSH_LINES\"], aback); \": \"; stext\nElse\n"
+            "Error \"Gsh error in script:\" & Quote(stext);; \"Where :\"; swhere\nEndif\nEnd\n"
         ' a background program ignores SIGINT, and so do the commands it starts : Ctrl-C in the terminal goes to every
         ' process of gsh's process group, the background jobs too. Like bash without job control, only the
         ' foreground is stopped. kill $! sends SIGTERM and still ends a job
@@ -2160,7 +2227,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
         ' temp remove quit with value, it really needs it though
         Program &= "end with\nSharedMem.end()\n'error \"end of script\";;process.lastvalue\nsignal[2].reset\n"
             "quit process.lastvalue\nCatch\n"
-        "Error \"Gsh error in script:\" & quote(error.text);;\"Where :\";error.where\n" &
+        "gsh_error(error.text, error.where, error.backtrace)\n" &
             IIf(NoWait, "", "Try SharedMem[\"gsherr.\" & Env[\"GSH_PID\"]] = True\n") &      ' tell this gsh the program failed, see ScriptErrorKey
             "quit 2\nend\n"
         'SharedMem["execprog"] = ExecBuffer
@@ -2179,10 +2246,19 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
                 Chmod user.home & "/vars/ExecProg.gbs" To "rwxr-xr-x"
             Endif
 
+            Dim aOption As New String[]
+            Env["GSH_LINES"] = "-"                                 ' no map: a cached copy with lines does not name gsh's own
+            If WithLines() Then
+                Dim sLines As String = Temp(If(NoWait, "gsh_lines" & BgScriptCount, "gsh_lines"))
+                aOption.Add("-g")
+                hMap.Program(program, If(NoWait, File.Name(ScriptName) & ".tmp", "lambda")).Save(sLines)
+                Env["GSH_LINES"] = sLines                         ' read by the program's gsh_error
+            Endif
+
             If gbscomponent And If Not NoWait Then
                 If jobctl Then RunningProcessStart = Now
                 Flush                                             ' gsh's own output first, the program writes directly
-                CompileResult = ScripterExecute("lambda", program, [], cmdLineParameters)
+                CompileResult = ScripterExecute("lambda", program, aOption, cmdLineParameters)
                 LastStatus = 1
                 Try LastStatus = CInt(CompileResult)          ' the program ends with quit process.lastvalue, a compile error is not 0
                 CheckScriptError()
@@ -2203,7 +2279,7 @@ Public Sub ProcessProg(Optional NoWait As Boolean = False)
             ' a background program : the library compiles it here and starts gbr3 without waiting,
             ' gsh -> gbr3 -> command, no gbs3. Its own name keeps its archive apart from the next line's.
             Flush
-            Dim vJob As Variant = ScripterExecute(File.Name(ScriptName), program, [], cmdLineParameters, True)
+            Dim vJob As Variant = ScripterExecute(File.Name(ScriptName), program, aOption, cmdLineParameters, True)
             Try Kill ScriptName                                     ' compiled by now, the job does not need it
             If TypeOf(vJob) <> gb.Object Or If Not (vJob Is Process) Then
                 ReportCompileErrors(program, hMap)                 ' a compile error, reported like a foreground line
@@ -2245,9 +2321,11 @@ Private Sub ReportCompileErrors(program As String, hMap As LineMap)      ' the c
 
     Dim sKeywordHint As String = ""
     Dim sWhere As String
+    Dim hXref As LineXref
     For Each err As CompileErrorMsg In ScriptCompileErrors
         ScriptErrorFound = True             ' only a compile error, compileResult is also the exit code of a command
-        sWhere = hMap.Where(program, err.ScriptLine)
+        If Not hXref Then hXref = hMap.Program(program, "program")
+        sWhere = hXref.Where("program", err.ScriptLine)
         If sWhere <> "" And If err.Message <> "" Then
             Print sWhere; ": "; err.Message                       ' the line of the script, or of a sub it uses
         Else
