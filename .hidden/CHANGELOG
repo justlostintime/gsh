@@ -1,4 +1,10 @@
 * Wed Dec 30 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 31 (1.8.5-31, 1.8.5-0ubuntu31): a pipe no longer hangs when a command prints more than 64 KB (lsclasses | less), when a command in the middle makes the text longer, or when it writes many errors
+- a first command that never ends is stopped when nobody reads it any more (yes | head -1); Ctrl-C stops yes | cat
+- a sub with a pipe whose reader ends early (head -1 < bigfile) no longer ends gsh
+- lshm no longer crashes: bundles sharedmem 3.25.1. Its memory differs from 3.25.0: end all gsh sessions after the update
+
+* Wed Dec 30 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 29 (1.8.5-29, 1.8.5-0ubuntu29): bundles gb.scripter 3.22.9: Main in a module with the startup name works again, #Script Property is accepted again, RunGetResponse works with scripts that write several errors
 - gsh -v shows the version of gb.scripter by Script.ScripterVersion
 
