@@ -1,4 +1,10 @@
 * Thu Dec 31 2026 Brian G <justlostintime@gmail.com> 1.8.5
+- package revision 36 (1.8.5-36, 1.8.5-0ubuntu36)
+- gsh finds its libraries sharedmem and gb.scripter by name, no longer by full path: a copy in
+  ~/.local/share/gambas3/lib/westwood is used before the installed one
+- Fedora, openSUSE, Mageia: the libraries are installed in /usr/lib64/gambas3/westwood too, where Gambas looks for them
+
+* Thu Dec 31 2026 Brian G <justlostintime@gmail.com> 1.8.5
 - package revision 35 (1.8.5-35, 1.8.5-0ubuntu35)
 - bundles westwood-shmmem 2.4.4-2: texts of any length and Null can be stored, a memory can be opened to watch it
   (OpenWatcher), a message when its last user closed it (NotifyOnClose), a list of all its blocks (Blocks)

@@ -107,7 +107,7 @@ Gambas3 version 3.22 or greater
 
 The libraries are also packaged on their own in the [PPA](https://github.com/justlostintime/ppa) for every distribution:
 westwood-sharedmem 3.25.1, westwood-gb-scripter 3.22.9 and westwood-shmmem 2.4.4.
-gsh does not need them installed separately, and they can not be installed next to the gsh package: both contain the same files in /usr/lib/gambas3/westwood.
+gsh does not need them installed separately, and they can not be installed next to the gsh package: both contain the same files in /usr/lib/gambas3/westwood (on Fedora, openSUSE and Mageia /usr/lib64/gambas3/westwood).
 
 Optionally the fortune app can be installed as the onstart() default
 startup will try to run it....
@@ -219,8 +219,10 @@ The AppImage is made with the Gambas IDE packager and appimage-builder:
   A child gsh is started as `$APPDIR/usr/bin/gbr3 $APPDIR/usr/bin/gsh`, its `#! /usr/bin/env gbr3` line
   would get the system environment back.
 - The SharedMem, Scripter and ShmMem libraries are extra files of the gsh packages (`.hidden/westwood` to
-  `/usr/lib/gambas3`), not entries of the IDE library list: the packager does not copy listed libraries into an
-  AppImage. gsh loads them by the full paths in the `sharedmem` and `gb.scripter` files of the project.
+  `/usr/lib/gambas3`, on Fedora, openSUSE and Mageia to `/usr/lib64/gambas3` too, where Gambas is there), not entries
+  of the IDE library list: the packager does not copy listed libraries into an AppImage. gsh loads them by the names in
+  the `sharedmem` and `gb.scripter` files of the project (`:westwood/sharedmem:3.25`). Gambas looks for them in
+  `$XDG_DATA_HOME/gambas3/lib` (normally `~/.local/share/gambas3/lib`) first, then in its own folder.
 
 After upgrading, gsh tells you at startup that the cached subs and classes are from an earlier
 version. Run update, gsh then restarts itself in the same terminal with the new ones.

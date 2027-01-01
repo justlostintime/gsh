@@ -440,8 +440,8 @@ Public Sub Myinit()
     ' run the bundled binaries (gbc3 etc.), so Shell must use the bundled shell
     If Env["APPDIR"] And If Exist(Env["APPDIR"] &/ "/usr/bin/dash") Then System.Shell = Env["APPDIR"] &/ "/usr/bin/dash"
 
-    $sharedmemlib = Env["APPDIR"] & Trim(File.Load("sharedmem"))      ' full library paths, APPDIR is only set inside an AppImage
-    $ScripterLib = Env["APPDIR"] & Trim(File.Load("gb.scripter"))
+    $sharedmemlib = Trim(File.Load("sharedmem"))        ' library names, Gambas looks for them: XDG_DATA_HOME first, then its own folder
+    $ScripterLib = Trim(File.Load("gb.scripter"))
     $ScriptHighlighter = File.Load("gb.highlight")
     $GshRootPath = IIf(Env["APPDIR"] Or Exist("/usr/share/gsh/subs"), Env["APPDIR"], Application.path)  ' APPDIR is only set inside an AppImage
 
@@ -1073,7 +1073,7 @@ Public Sub Main()
             aRunArgs.Remove(0)
         Endif
         If aRunArgs.Count > 0 And If aRunArgs[0] = "--" Then aRunArgs.Remove(0)
-        Try Component.Load(Env["APPDIR"] & Trim(File.Load("gb.scripter")))
+        Try Component.Load(Trim(File.Load("gb.scripter")))
         If Error Then
             Error "Error Scripter library not found, ";; Error.text
             Quit 9
